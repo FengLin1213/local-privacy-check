@@ -436,6 +436,86 @@ async function checkMaterials(p) {
   console.log('material picker: '+audit.names+' File.name reads, no other file APIs or storage writes');
 }
 
+async function checkPairs(p) {
+  // checkMaterials has already installed the file-content and storage guards.
+  const start=await p.evaluate(()=>window.materialAudit.names);
+  const a='学号,姓名\n001,甲\n002,乙\n003,丙\n004,丁\n005,戊\n006,己\n007,庚\n007,辛\n,壬';
+  const b='编号,姓名\n001,甲';
+  await paste(p,'#text-a',a);await paste(p,'#text-b',b);
+  await p.click('#compare');
+  await p.click('#reminder summary');await p.check('#reminder-confirm');
+  await p.click('#materials summary');
+  assert(await p.isChecked('#mode-list'));
+  await p.check('#mode-pairs');
+  assert(await p.isHidden('#result') && await p.isDisabled('#export-reminder'));
+  assert(await p.isDisabled('#compare') && await p.isHidden('#materials-apply'));
+  assert(await p.isHidden('#compare'));
+  assert.equal(await p.locator('#pair-view').evaluate(el=>getComputedStyle(el).minWidth),'0px');
+  const names=['002_报告.pdf','003_结项.docx','004_材料.PDF','004_报告.doc','005_原始.docx','005_修改.doc',
+     '006_扫描.png','007_备注.pdf','001_第2版.pdf','008_其他.doc','未知.zip'];
+  await p.selectOption('#materials-rule','prefix');
+  await chooseMaterials(p,names);
+  assert.deepEqual(await p.locator('#pair-counts b').allTextContents(),['1','1','1','1','1','1']);
+  assert.match(await p.textContent('#pair-warning'),/排除 3 行.*问题文件 5 个.*编号歧义 1.*未知后缀 2.*名单外 1.*不能直接认定未交/);
+  await p.click('#pair-counts [data-kind="multiple"]');
+  assert.equal(await p.locator('#pair-rows li').count(),1);
+  assert.match(await p.textContent('#pair-rows'),/005.*Word × 2/);
+  await p.click('#pair-rows button');
+  assert.equal(await p.inputValue('#pair-search'),'005');
+  assert.equal(await p.locator('#pair-rows li').count(),2);
+  assert.match(await p.textContent('#pair-rows'),/005_原始.docx.*005_修改.doc/);
+  await p.selectOption('#pair-view','problems');
+  assert.equal(await p.locator('#pair-rows li').count(),5);
+  await p.selectOption('#pair-view','aIssues');
+  assert.equal(await p.locator('#pair-rows li').count(),3);
+  await p.selectOption('#pair-view','people');
+  await p.fill('#pair-search','04');
+  assert.equal(await p.locator('#pair-rows li').count(),0);
+  await p.fill('#pair-search','004');
+  assert.match(await p.textContent('#pair-rows'),/PDF × 1.*Word × 1.*两种各一/);
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(await p.inputValue('#text-a'),a);
+  assert.equal(await p.inputValue('#text-b'),b);
+  await p.selectOption('#materials-rule','plain');
+  assert.match(await p.textContent('#pair-warning'),/无有效编号/);
+  await p.click('#pair-close');
+  assert.equal(await p.textContent('#pair-rows'),'');
+  assert(await p.isVisible('#result') && await p.isDisabled('#export-reminder'));
+  assert.equal(await p.inputValue('#text-b'),b);
+  await p.click('#reset');
+
+  await p.click('#materials summary');await p.check('#mode-pairs');
+  await p.selectOption('#materials-rule','plain');
+  assert(await p.isDisabled('#materials-files'));
+  const ids=Array.from({length:22},(_,i)=>String(i).padStart(3,'0'));
+  await paste(p,'#text-a',['编号,姓名',...ids.map(id=>id+',合成')].join('\n'));
+  await p.waitForSelector('#materials-files:enabled',{state:'attached'});
+  const files=ids.flatMap(id=>[id+'.PDF',id+'.docx']);
+  await chooseMaterials(p,files);
+  assert.deepEqual(await p.locator('#pair-counts b').allTextContents(),['0','0','0','22','0','0']);
+  await p.click('#pair-next');
+  assert.equal(await p.textContent('#pair-page'),'2 / 2');
+  assert.match(await p.textContent('#pair-rows'),/021/);
+  assert.equal(await p.inputValue('#text-b'),'');
+  await p.selectOption('#key-a','1');
+  assert(await p.isHidden('#pair-preview') && await p.isDisabled('#materials-files'));
+  assert.equal(await p.textContent('#pair-rows'),'');
+  await p.selectOption('#key-a','0');
+  await chooseMaterials(p,['000.pdf','000.docx']);
+  await p.check('#mode-list');
+  assert(await p.isHidden('#pair-preview') && await p.isHidden('#materials-preview'));
+  await p.selectOption('#materials-rule','plain');
+  await chooseMaterials(p,['000.pdf','000.docx']);
+  assert.match(await p.textContent('#materials-count'),/重复编号 1 组（2 个文件）/);
+  assert.equal(await p.inputValue('#text-b'),'');
+  await p.click('#reset');
+  const audit=await p.evaluate(()=>window.materialAudit);
+  assert.equal(audit.names-start,names.length+files.length+4);
+  assert.deepEqual(audit.forbidden,[]);
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  console.log('paired review and mode compatibility: '+(audit.names-start)+' names, no file content/storage access');
+}
+
 async function checkLimit(p) {
   const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
   for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
@@ -477,6 +557,7 @@ async function checkLimit(p) {
       await checkReminder(p);
       if(width===1366&&process.env.ROSTER_STRESS==='1')await checkLimit(p);
       await checkMaterials(p);
+      await checkPairs(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');
       await p.close();

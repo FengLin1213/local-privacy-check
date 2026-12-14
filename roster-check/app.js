@@ -12,7 +12,7 @@ let results=null,tab='onlyLeft',page=0,timers={};
 let inputMode='empty';
 function setInputMode(mode){
   inputMode=mode;
-  const locked=mode==='custom'||!!pendingNames;
+  const locked=mode==='custom'||!!pendingNames||pairMode();
   $('demo').disabled=$('demo-progress').disabled=locked;
   $('demo-note').textContent=locked?'样例已暂停，避免覆盖正在使用的名单。':'样例全部虚构，不用准备文件。';
   $('trial').hidden=mode!=='sample';
@@ -30,7 +30,7 @@ function resetInputs(){
   replaceBoth({a:'',b:''});status('两份名单已清空。');
 }
 function runTrial(withProgress){
-  if(inputMode==='custom'||pendingNames)return;
+  if(inputMode==='custom'||pendingNames||pairMode())return;
   // A restored browser form may have text before an input event is fired.
   if(inputMode==='empty'&&($('text-a').value||$('text-b').value)){
     setInputMode('custom');return;
@@ -176,6 +176,105 @@ $('change-prev').onclick=()=>{changePage--;renderChanges();};
 $('change-next').onclick=()=>{changePage++;renderChanges();};
 $('export-changes').onclick=exportChanges;
 
+// The paired check only reads A's chosen ID column and parsed filename metadata.
+// It never creates B rows. All ordinary CSV actions are suspended in this mode.
+let pairPreview=null,pairPage=0;
+const pairKinds={none:'两种都未见',pdfOnly:'仅见 PDF',wordOnly:'仅见 Word',both:'两种各一',multiple:'同类多份',unknown:'其他类型待核'};
+const pairReasons={ambiguous:'编号歧义',invalid:'无有效编号',unknown:'未知后缀',outside:'名单外',duplicateA:'A 表重号'};
+function pairMode(){return $('mode-pairs').checked;}
+function pairBlock(){
+  const a=states.a.table;
+  if(!a||!a.records.length)return '先导入含数据的 A 表作为应交名单，不需要 B 表。';
+  if(!CSVCheck.isIdHeader(a.head[+$('key-a').value]))return '请在 A 表选择学号、工号或编号等编号列，再选择材料。';
+  return '';
+}
+function forgetPairs(){
+  pairPreview=null;pairPage=0;
+  $('pair-preview').hidden=true;$('pair-search').value='';
+  for(const id of ['pair-counts','pair-view','pair-rows','pair-total','pair-warning','pair-range'])$(id).replaceChildren();
+}
+function setMaterialMode(){
+  discardPreview();showReminder();updateReady();
+  $('materials-rule').focus();
+}
+$('mode-list').onchange=$('mode-pairs').onchange=setMaterialMode;
+function pairView(kind,search=''){
+  $('pair-view').value=kind;$('pair-search').value=search;
+  pairPage=0;drawPairs();
+}
+function drawPairs(){
+  if(!pairPreview)return;
+  const key=$('pair-view').value,query=$('pair-search').value.trim();
+  const byStatus=Object.hasOwn(pairKinds,key);
+  const list=byStatus?pairPreview.people:pairPreview[key];
+  const rows=list.filter(r=>(!byStatus||r.kind===key)&&(!query||r.id===query));
+  const pages=Math.max(1,Math.ceil(rows.length/namePageSize));
+  for(const button of $('pair-counts').children)button.setAttribute('aria-pressed',String(button.dataset.kind===key));
+  $('pair-range').textContent='当前 '+rows.length+' 项。'+(query?'按编号精确查找。':'');
+  $('pair-pager').hidden=pages===1;
+  $('pair-prev').disabled=!pairPage;$('pair-next').disabled=pairPage+1>=pages;
+  $('pair-page').textContent=(pairPage+1)+' / '+pages;
+  const body=$('pair-rows');body.replaceChildren();body.scrollTop=0;
+  for(const r of rows.slice(pairPage*namePageSize,(pairPage+1)*namePageSize)){
+    const li=add('li',null,body);
+    if(key==='problems'||key==='files'){
+      add('bdi',r.name,li);
+      add('code',r.id||'不归号',li);
+      add('span',r.issues.length?r.issues.map(x=>pairReasons[x]).join('、'):r.type==='pdf'?'PDF':'Word',li);
+    }else if(key==='aIssues'){
+      add('span','A 表第 '+r.row+' 行',li);
+      add('code',r.id||'—',li);add('span',pairReasons[r.reason],li);
+    }else{
+      const id=add('div',null,li);
+      add('code',r.id,id);add('small','A 表第 '+r.row+' 行',id);
+      add('span','PDF × '+r.pdf+' · Word × '+r.word+(r.other?' · 其他 × '+r.other:''),li);
+      const item=add('div',null,li);add('b',pairKinds[r.kind],item);
+      if(r.pdf+r.word+r.other){
+        const btn=add('button','看文件名',item);
+        btn.setAttribute('aria-label','查看编号 '+r.id+' 的文件名');
+        btn.onclick=()=>pairView('files',r.id);
+      }
+    }
+  }
+}
+function previewPairs(names){
+  if(pairBlock())return;
+  const parsed=RosterNames.analyze(names,$('materials-rule').value);
+  const report=RosterPairs.inspect(states.a.table.records,+$('key-a').value,parsed.rows);
+  pairPreview=report;
+  const {people,aIssues,problems,files,warnings:w,counts}=report;
+  $('materials-error').textContent='';
+  $('pair-preview').hidden=false;
+  $('pair-total').textContent='核查 A 表 '+people.length+' 个唯一数字编号 · 选中 '+files.length+' 个文件。'+
+    (counts.multiple?'同类多份请核查版本，不自动选取最新文件。':'');
+  $('pair-warning').textContent=problems.length||aIssues.length?
+    'A 表排除 '+aIssues.length+' 行。问题文件 '+problems.length+' 个：编号歧义 '+w.ambiguous+'、无有效编号 '+w.invalid+
+    '、未知后缀 '+w.unknown+'、名单外 '+w.outside+'、A 表重号 '+w.duplicateA+'（原因可重叠）。请先人工核对，不能直接认定未交。':'';
+  const picker=$('pair-view'),summary=$('pair-counts');
+  picker.replaceChildren();summary.replaceChildren();
+  const option=(name,key,n)=>{add('option',name+'（'+n+'）',picker).value=key;};
+  option('全部编号','people',people.length);
+  option('问题文件','problems',problems.length);
+  option('全部文件','files',files.length);
+  option('A 表异常行','aIssues',aIssues.length);
+  for(const [kind,label] of Object.entries(pairKinds)){
+    const button=add('button',label,summary);button.dataset.kind=kind;
+    add('b',String(counts[kind]),button);
+    button.onclick=()=>pairView(kind);
+    option(label,kind,counts[kind]);
+  }
+  pairView('people');
+}
+$('pair-view').onchange=()=>pairView($('pair-view').value);
+$('pair-search').oninput=()=>{pairPage=0;drawPairs();};
+$('pair-prev').onclick=()=>{pairPage--;drawPairs();};
+$('pair-next').onclick=()=>{pairPage++;drawPairs();};
+$('pair-close').onclick=()=>{
+  $('mode-list').checked=true;discardPreview();showReminder();updateReady();
+  $('materials').open=false;$('materials').querySelector('summary').focus();
+  status('已退出双份核查。普通对账继续使用原 B 表。');
+};
+
 // Filename preview is not B. Retain strings only until cancellation or confirmation.
 let pendingNames=null,materialStats=null,namePage=0;
 const nameLabels={all:'全部文件',single:'单一编号',duplicate:'重复编号',ambiguous:'编号歧义',invalid:'未识别'};
@@ -190,7 +289,13 @@ function materialBlock(){
   return '';
 }
 function syncMaterials(){
-  $('materials-files').disabled=!$('materials-rule').value||!!states.b.reading;
+  const pair=pairMode();
+  document.body.classList.toggle('pair-active',pair);
+  $('result').hidden=pair||!results;
+  $('round').hidden=pair||!anchor;
+  $('list-intro').hidden=pair;$('pair-intro').hidden=!pair;
+  $('pair-block').textContent=pair?pairBlock():'';
+  $('materials-files').disabled=!$('materials-rule').value||(pair?!!pairBlock():!!states.b.reading);
   if(!pendingNames)return;
   const block=materialBlock();
   $('materials-block').textContent=block;
@@ -199,6 +304,7 @@ function syncMaterials(){
   $('materials-apply').disabled=!!block||!$('materials-verified').checked;
 }
 function discardPreview(){
+  forgetPairs();
   pendingNames=null;namePage=0;
   $('materials-rule').value='';$('materials-files').value='';
   $('materials-preview').hidden=true;
@@ -221,6 +327,7 @@ function drawFilenames(){
   $('materials-page').textContent=(namePage+1)+' / '+pages;
 }
 function previewFiles(names){
+  if(pairMode())return previewPairs(names);
   const preview=RosterNames.analyze(names,$('materials-rule').value);
   pendingNames=preview;namePage=0;
   const {rows,counts,duplicateIds,accepted,skipped}=preview;
@@ -242,7 +349,8 @@ function previewFiles(names){
 $('materials-rule').onchange=()=>{
   const rule=$('materials-rule').value;
   if(!rule){discardPreview();updateReady();return;}
-  if(pendingNames)previewFiles(pendingNames.rows.map(r=>r.name));
+  if(pairPreview)previewPairs(pairPreview.files.map(r=>r.name));
+  else if(pendingNames)previewFiles(pendingNames.rows.map(r=>r.name));
   else syncMaterials();
 };
 $('materials-files').onchange=e=>{
@@ -264,10 +372,13 @@ $('materials-cancel').onclick=()=>{
   $('materials').querySelector('summary').focus();
 };
 $('materials').ontoggle=()=>{
-  if(!$('materials').open&&pendingNames){discardPreview();updateReady();}
+  if(!$('materials').open&&(pendingNames||pairMode())){
+    $('mode-list').checked=true;
+    discardPreview();showReminder();updateReady();
+  }
 };
 $('materials-apply').onclick=()=>{
-  if(!pendingNames||materialBlock()||!$('materials-verified').checked)return;
+  if(pairMode()||!pendingNames||materialBlock()||!$('materials-verified').checked)return;
   const {accepted,skipped,duplicateIds}=pendingNames;
   const table=RosterNames.buildTable(pendingNames);
   setInputMode('custom');
@@ -294,7 +405,7 @@ function invalidate(){
   updateReady();
 }
 function beginInput(side,keepSelection=false){
-  if(side==='a')endRound();
+  if(side==='a'){endRound();forgetPairs();}
   else{
     discardPreview();materialStats=null;$('material-note').hidden=true;$('material-note').textContent='';
   }
@@ -320,7 +431,7 @@ function updateReady(){
   });
   // Never silently fall back to a key-only comparison after the user opts in.
   reviewOption.disabled=!eligible&&!reviewOption.checked;
-  $('compare').disabled=!ready||(reviewOption.checked&&!eligible)||!compatibleB()||!!pendingNames;
+  $('compare').disabled=pairMode()||!ready||(reviewOption.checked&&!eligible)||!compatibleB()||!!pendingNames;
   syncMaterials();
   promptRound();
   const note=$('review-note');
@@ -455,7 +566,7 @@ function compare(){
 // Keep this action separate from both original exports. Searching by display
 // value is never used to decide who goes in the minimal two-column file.
 function reminderState(){
-  if(!results||tab!=='onlyLeft'||!results.onlyLeft.length)return null;
+  if(pairMode()||!results||tab!=='onlyLeft'||!results.onlyLeft.length)return null;
   const header=states.a.table.head[+$('key-a').value];
   const count=results.onlyLeft.length;
   if(materialStats?.skipped)return {issue:'有文件名未识别或存在歧义。请先人工核对并补齐 B 表，再重新对账。'};
@@ -502,7 +613,7 @@ function exportCSV(currentOnly){
   downloadLines(lines,currentOnly?'名单对账_'+categories[tab]+'.csv':'名单对账_差异.csv');
 }
 function downloadLines(lines,filename){
-  if(lines.length===1)return;
+  if(pairMode()||lines.length===1)return;
   const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
   const a=add('a',null,document.body);a.href=url;a.download=filename;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -521,7 +632,7 @@ for(const side of ['a','b']){
     status(needsReview?'名单已修改，请重新对账。':'');
     timers[side]=setTimeout(()=>parseSide(side),180);
   };
-  $('key-'+side).onchange=()=>{endRound();invalidate();status('匹配列已更换，请重新对账。');};
+  $('key-'+side).onchange=()=>{if(side==='a')forgetPairs();endRound();invalidate();status('匹配列已更换，请重新对账。');};
   $('name-'+side).onchange=()=>{
     if(reviewOption.checked){
       endRound();invalidate();status('显示列已更换，请重新对账。');
@@ -542,7 +653,7 @@ $('export-current').onclick=()=>exportCSV(true);
 $('search').oninput=()=>{page=0;render();};
 $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 function replaceBoth(text){
-  reviewOption.checked=false;$('materials').open=false;
+  reviewOption.checked=false;$('mode-list').checked=true;$('materials').open=false;
   for(const side of ['a','b']){
     beginInput(side);
     $('text-'+side).value=text[side];
