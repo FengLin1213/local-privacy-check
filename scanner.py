@@ -15,6 +15,7 @@ import re
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_LOCATIONS = 200
+_FORMATS = frozenset({".txt", ".md", ".csv", ".tsv"})
 _VALUES = {"phone": "[PHONE]", "email": "[EMAIL]", "id": "[ID]"}
 _SEP = r"[ \t-]{0,3}"
 _LOCAL = r"A-Za-z0-9.!#$%&'*+/=?^_`{|}~-"
@@ -41,6 +42,10 @@ def _read(path):
             raw = stream.read(MAX_BYTES + 1)
     except OSError:
         raise ValueError("文件无法读取，请检查文件是否存在及读取权限。") from None
+    return raw
+
+
+def _decode(raw):
     if len(raw) > MAX_BYTES:
         raise ValueError("文件超过 5 MiB，请先在本机拆分文件。")
     if b"\0" in raw or raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
@@ -100,13 +105,22 @@ def process(source: Path, kinds: set[str] | None = None) -> tuple[dict, bytes, s
     nor the digest are included in the shareable report. Nothing is written.
     """
     path = Path(source)
-    ext = path.suffix.lower()
-    if ext not in {".txt", ".md", ".csv", ".tsv"}:
+    if path.suffix.lower() not in _FORMATS:
+        raise ValueError("仅支持 TXT、MD、CSV 和 TSV 文件。")
+    return scan_bytes(_read(path), path.suffix, kinds)
+
+
+def scan_bytes(raw: bytes, extension: str, kinds: set[str] | None = None) -> tuple[dict, bytes, str]:
+    """Inspect the same immutable bytes an adapter would send."""
+    if not isinstance(raw, bytes):
+        raise ValueError("发送前检查要求不可变字节内容。")
+    ext = extension.lower()
+    if ext not in _FORMATS:
         raise ValueError("仅支持 TXT、MD、CSV 和 TSV 文件。")
     selected = set(_VALUES) if kinds is None else set(kinds)
     if not selected.issubset(_VALUES):
         raise ValueError("不支持所选检测类型。")
-    raw, text, encoding = _read(path)
+    _, text, encoding = _decode(raw)
     digest = hashlib.sha256(raw).hexdigest()
     counts = dict.fromkeys(_VALUES, 0)
     locations = []
