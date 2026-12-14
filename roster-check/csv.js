@@ -98,5 +98,19 @@
     if(/^[\s\p{Cc}\p{Cf}]*[=+\-@＝＋－＠]/u.test(s)||/^[\t\r\n]/u.test(s))s="'"+s;
     return '"'+s.replaceAll('"','""')+'"';
   }
-  return {parse,detect,kind,inspect,field};
+  function isIdHeader(header){
+    return typeof header==='string'&&/^(?:学号|工号|编号|报名号|报名编号|员工编号|学生编号|考号|考生号|收件编号|id|(?:student|employee|staff|registration)[ _-]?id)$/i.test(header.trim());
+  }
+  // This export deliberately reads only the already-classified keys. Never
+  // consult names, source records, display fields or user-entered column labels.
+  function reminderLines(result,header){
+    if(!isIdHeader(header))throw Error('催收清单需要编号类匹配列。');
+    const lines=[['编号','类别'].map(field).join(',')];
+    for(const {key} of result.onlyLeft){
+      if(typeof key!=='string'||!key.trim())throw Error('催收编号不能为空。');
+      lines.push([key,'仅 A 表'].map(field).join(','));
+    }
+    return lines;
+  }
+  return {parse,detect,kind,inspect,field,isIdHeader,reminderLines};
 });

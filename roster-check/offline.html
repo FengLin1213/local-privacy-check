@@ -75,6 +75,14 @@ details div{white-space:pre-wrap}
   .demo-actions button{font-size:.89rem}
   .demo-actions span.note{flex-basis:100%}
 }
+
+#reminder{font-size:.84rem;margin:12px 0 6px;padding:8px 12px;border-radius:8px;border:1px solid #c3dcd1;background:#f1f8f5}
+#reminder summary{font-weight:650;color:#215344}
+#reminder .note{margin:3px 0 9px}
+.reminder-actions{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;align-items:center}
+.reminder-actions label{display:flex;align-items:center;gap:6px;font-size:.8rem}
+#reminder-confirm{flex:none;width:17px;height:17px;margin:0;accent-color:var(--blue)}
+@media(max-width:540px){#export-reminder{width:100%}}
 </style><!--
 MIT License
 
@@ -100,7 +108,7 @@ SOFTWARE.
 
 -->
 </head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.3.1</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.3.2</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -154,6 +162,14 @@ SOFTWARE.
   <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="匹配键或显示值" aria-controls="rows">
   <button id="export-current" disabled>导出本类 CSV</button>
 </div>
+<details id="reminder" hidden>
+  <summary>催收清单 · 只导出编号和类别</summary>
+  <p class="note" id="reminder-note" role="status"></p>
+  <div class="reminder-actions">
+    <label id="reminder-label"><input type="checkbox" id="reminder-confirm" autocomplete="off"> 已确认编号列没有混入姓名等信息</label>
+    <button id="export-reminder" disabled>导出催收清单 CSV</button>
+  </div>
+</details>
 <p id="detail" class="note" aria-live="polite"></p>
 <div class="scroll" role="region" tabindex="0" aria-label="对账明细"><table><thead><tr><th scope="col">匹配键</th><th scope="col">A 表 · 显示值／行号</th><th scope="col">B 表 · 显示值／行号</th><th scope="col">结果</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section>
@@ -257,7 +273,21 @@ SOFTWARE.
     if(/^[\s\p{Cc}\p{Cf}]*[=+\-@＝＋－＠]/u.test(s)||/^[\t\r\n]/u.test(s))s="'"+s;
     return '"'+s.replaceAll('"','""')+'"';
   }
-  return {parse,detect,kind,inspect,field};
+  function isIdHeader(header){
+    return typeof header==='string'&&/^(?:学号|工号|编号|报名号|报名编号|员工编号|学生编号|考号|考生号|收件编号|id|(?:student|employee|staff|registration)[ _-]?id)$/i.test(header.trim());
+  }
+  // This export deliberately reads only the already-classified keys. Never
+  // consult names, source records, display fields or user-entered column labels.
+  function reminderLines(result,header){
+    if(!isIdHeader(header))throw Error('催收清单需要编号类匹配列。');
+    const lines=[['编号','类别'].map(field).join(',')];
+    for(const {key} of result.onlyLeft){
+      if(typeof key!=='string'||!key.trim())throw Error('催收编号不能为空。');
+      lines.push([key,'仅 A 表'].map(field).join(','));
+    }
+    return lines;
+  }
+  return {parse,detect,kind,inspect,field,isIdHeader,reminderLines};
 });
 </script><script>(function (root, factory) {
   'use strict';
@@ -566,6 +596,7 @@ $('export-changes').onclick=exportChanges;
 function invalidate(){
   clearChanges();
   results=null;$('result').hidden=true;
+  showReminder();
   $('export').disabled=$('export-current').disabled=true;
   $('search').value='';
   ['filters','rows'].forEach(x=>$(x).replaceChildren());
@@ -674,6 +705,7 @@ function showEntries(row,entries,side){
 function render(){
   if(!results)return;
   for(const btn of $('filters').children)btn.setAttribute('aria-pressed',String(btn.dataset.category===tab));
+  showReminder();
   const list=visibleGroups(),pages=Math.max(1,Math.ceil(list.length/perPage));
   page=Math.min(page,pages-1);
   const count=RosterCheck.rowCount(list),filtered=!!$('search').value.trim();
@@ -721,6 +753,40 @@ function compare(){
     status('核对完成：A 表 '+a.records.length+' 条，B 表 '+b.records.length+' 条。');
   }catch(e){invalidate();status(e.message,true);}
 }
+// Keep this action separate from both original exports. Searching by display
+// value is never used to decide who goes in the minimal two-column file.
+function reminderState(){
+  if(!results||tab!=='onlyLeft'||!results.onlyLeft.length)return null;
+  const header=states.a.table.head[+$('key-a').value];
+  const count=results.onlyLeft.length;
+  if(!CSVCheck.isIdHeader(header))return {issue:'为避免导出姓名或联系方式，请先用学号、工号、编号等编号列匹配。'};
+  if($('search').value.trim())return {issue:'请先清空搜索。催收清单只导出完整的「仅 A 表」，不能按显示值筛选。'};
+  return {header,count};
+}
+function showReminder(){
+  const state=reminderState();
+  $('reminder-confirm').checked=false;
+  $('export-reminder').disabled=true;
+  $('reminder').hidden=!state;
+  if(!state){
+    $('reminder').open=false;
+    $('reminder-note').textContent='';
+    return;
+  }
+  $('reminder-label').hidden=!!state.issue;
+  $('reminder-note').textContent=state.issue||
+    '共 '+state.count+' 条，跨全部页。只含 A 表「'+state.header.trim()+'」和类别「仅 A 表」，不含姓名列、源行号等其他字段。编号仍可识别个人；用 Excel 打开时请按文本导入。';
+  $('export-reminder').textContent=state.issue?'导出催收清单 CSV':'导出催收清单 CSV（'+state.count+' 条）';
+}
+$('reminder-confirm').onchange=()=>{
+  const state=reminderState();
+  $('export-reminder').disabled=!state||!!state.issue||!$('reminder-confirm').checked;
+};
+$('export-reminder').onclick=()=>{
+  const state=reminderState();
+  if(!state||state.issue||!$('reminder-confirm').checked)return;
+  downloadLines(CSVCheck.reminderLines(results,state.header),'名单对账_催收编号.csv');
+};
 function exportCSV(currentOnly){
   if(!results||(currentOnly&&!differences.includes(tab)))return;
   const field=CSVCheck.field;

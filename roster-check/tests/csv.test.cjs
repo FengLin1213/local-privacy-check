@@ -23,3 +23,33 @@ test('spreadsheet formula-like prefixes are neutralized including space and invi
     a.equal(parse(field(s))[0][0],"'"+s);
   }
 });
+
+const {isIdHeader,reminderLines}=require('../csv.js');
+test('reminder allows only conventional identifier headers, not names or contact details',()=>{
+  for(const h of [' 学号 ','编号','报名编号','工号','student_id','ID','Employee-ID','Staff ID']){
+    a.equal(isIdHeader(h),true,h);
+  }
+  for(const h of ['姓名','名字','邮箱','手机','身份证号','姓名/学号','学号及电话','Name','Personal ID','',null]){
+    a.equal(isIdHeader(h),false);
+    a.throws(()=>reminderLines({onlyLeft:[{key:'甲'}]},h),/编号类/);
+  }
+});
+test('two-field reminder uses only A-only keys and never reads underlying entries or other groups',()=>{
+  const never=()=>{throw Error('unexpected access');};
+  const group={key:'0009',get left(){never();},get right(){never();}};
+  const result={onlyLeft:[group],get matched(){never();},get duplicates(){never();},get review(){never();}};
+  a.deepEqual(reminderLines(result,'学号'),['"编号","类别"','"0009","仅 A 表"']);
+});
+test('reminder CSV safeguards formula prefixes and preserves leading zeros and quotes',()=>{
+  const keys=['000123','+004','-7','=1','@2','"x,y"','\u200b＝2'];
+  const raw=reminderLines({onlyLeft:keys.map(key=>({key}))},'ID').join('\r\n');
+  a.deepEqual(parse(raw).slice(1).map(r=>r[0]),['000123',"'+004","'-7","'=1","'@2",'"x,y"',"'\u200b＝2"]);
+  a.throws(()=>reminderLines({onlyLeft:[{key:' '}]},'编号'),/不能为空/);
+});
+test('only A-only really enters the reminder after optional secondary review',()=>{
+  const {compare,reviewDisplays}=require('../reconcile.js');
+  const left=[['001','甲'],['002','未交'],['003','复填'],['003'],['','空'],['004','异常']];
+  const right=[['001','甲'],['004','其他'],['005','额外']];
+  const result=reviewDisplays(compare(left,right,0,0),1,1);
+  a.deepEqual(reminderLines(result,'学号'),['"编号","类别"','"002","仅 A 表"']);
+});

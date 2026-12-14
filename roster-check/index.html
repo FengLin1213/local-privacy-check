@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
 <link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.3.1</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.3.2</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -55,6 +55,14 @@
   <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="匹配键或显示值" aria-controls="rows">
   <button id="export-current" disabled>导出本类 CSV</button>
 </div>
+<details id="reminder" hidden>
+  <summary>催收清单 · 只导出编号和类别</summary>
+  <p class="note" id="reminder-note" role="status"></p>
+  <div class="reminder-actions">
+    <label id="reminder-label"><input type="checkbox" id="reminder-confirm" autocomplete="off"> 已确认编号列没有混入姓名等信息</label>
+    <button id="export-reminder" disabled>导出催收清单 CSV</button>
+  </div>
+</details>
 <p id="detail" class="note" aria-live="polite"></p>
 <div class="scroll" role="region" tabindex="0" aria-label="对账明细"><table><thead><tr><th scope="col">匹配键</th><th scope="col">A 表 · 显示值／行号</th><th scope="col">B 表 · 显示值／行号</th><th scope="col">结果</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section>

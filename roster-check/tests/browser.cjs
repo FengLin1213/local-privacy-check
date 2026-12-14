@@ -254,6 +254,62 @@ async function checkTrials(p) {
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 }
 
+async function expectDownloadBytes(p,selector,lines,filename) {
+  const [file]=await Promise.all([p.waitForEvent('download'),p.click(selector)]);
+  assert.equal(file.suggestedFilename(),filename);
+  const actual=await readFile(await file.path());
+  const expected=Buffer.from('\uFEFF'+lines.join('\r\n')+'\r\n','utf8');
+  assert.deepEqual(actual,expected);
+  return actual.length;
+}
+async function checkReminder(p) {
+  const header='"编号","类别"',filename='名单对账_催收编号.csv';
+  const normal=['"结果","匹配键","来源表","记录行","显示值"','"仅 A 表","002","A","3","示例乙"'];
+  await p.click('#demo');
+  await expectDownloadBytes(p,'#export-current',normal,'名单对账_仅 A 表.csv');
+  await p.click('#reminder summary');
+  assert(await p.isDisabled('#export-reminder'));
+  assert.match(await p.textContent('#reminder-note'),/学号.*不含姓名列、源行号/);
+  await p.check('#reminder-confirm');
+  const length=await expectDownloadBytes(p,'#export-reminder',[header,'"002","仅 A 表"'],filename);
+  await expectDownloadBytes(p,'#export-current',normal,'名单对账_仅 A 表.csv');
+  await p.fill('#search','乙');
+  assert(await p.isDisabled('#export-reminder') && await p.isHidden('#reminder-confirm'));
+  assert.match(await p.textContent('#reminder-note'),/清空搜索/);
+  await p.fill('#search','');
+  assert(!(await p.isChecked('#reminder-confirm')) && await p.isDisabled('#export-reminder'));
+  await p.click('[data-category="duplicates"]');
+  assert(await p.isHidden('#reminder') && await p.isDisabled('#export-reminder'));
+  await p.click('#reset');
+  const ids=Array.from({length:45},(_,i)=>String(i).padStart(4,'0'));
+  await paste(p,'#text-a',['学号,姓名,备注',...ids.map(key=>key+',secret,hidden'),
+    '=1,formula,hidden','+0027,more,hidden','ok,甲,secret','dup,复,hidden','dup,复,hidden',
+    ',空,hidden','mismatch,乙,hidden'].join('\n'));
+  await paste(p,'#text-b','编号,姓名\nok,甲\nmismatch,丙\nextra,丁');
+  await p.check('#review-displays');
+  await p.click('#compare');
+  assert(await p.isHidden('#reminder'));
+  await p.click('[data-category="onlyLeft"]');
+  await p.click('#next');
+  await p.click('#reminder summary');
+  await p.check('#reminder-confirm');
+  const bytes=await expectDownloadBytes(p,'#export-reminder',[
+    header,...ids.map(id=>'"'+id+'","仅 A 表"'),'"\'=1","仅 A 表"','"\'+0027","仅 A 表"'
+  ],filename);
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.uncheck('#review-displays');
+  assert(await p.isDisabled('#export-reminder') && await p.isHidden('#reminder'));
+  await p.click('#reset');
+  await paste(p,'#text-a','姓名,备注\n甲,未交');
+  await paste(p,'#text-b','姓名,备注\n乙,已交');
+  await p.click('#compare');
+  await p.click('#reminder summary');
+  assert(await p.isDisabled('#export-reminder') && await p.isHidden('#reminder-confirm'));
+  assert.match(await p.textContent('#reminder-note'),/避免导出姓名/);
+  await p.click('#reset');
+  console.log('reminder CSV exact bytes:',length,'for sample and',bytes,'for 47 A-only rows; original CSV unchanged');
+}
+
 async function checkLimit(p) {
   const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
   for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
@@ -292,6 +348,7 @@ async function checkLimit(p) {
       await checkReview(p);
       await checkRounds(p);
       await checkTrials(p);
+      await checkReminder(p);
       if(width===1366&&process.env.ROSTER_STRESS==='1')await checkLimit(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');

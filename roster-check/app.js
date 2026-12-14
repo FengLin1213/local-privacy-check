@@ -179,6 +179,7 @@ $('export-changes').onclick=exportChanges;
 function invalidate(){
   clearChanges();
   results=null;$('result').hidden=true;
+  showReminder();
   $('export').disabled=$('export-current').disabled=true;
   $('search').value='';
   ['filters','rows'].forEach(x=>$(x).replaceChildren());
@@ -287,6 +288,7 @@ function showEntries(row,entries,side){
 function render(){
   if(!results)return;
   for(const btn of $('filters').children)btn.setAttribute('aria-pressed',String(btn.dataset.category===tab));
+  showReminder();
   const list=visibleGroups(),pages=Math.max(1,Math.ceil(list.length/perPage));
   page=Math.min(page,pages-1);
   const count=RosterCheck.rowCount(list),filtered=!!$('search').value.trim();
@@ -334,6 +336,40 @@ function compare(){
     status('核对完成：A 表 '+a.records.length+' 条，B 表 '+b.records.length+' 条。');
   }catch(e){invalidate();status(e.message,true);}
 }
+// Keep this action separate from both original exports. Searching by display
+// value is never used to decide who goes in the minimal two-column file.
+function reminderState(){
+  if(!results||tab!=='onlyLeft'||!results.onlyLeft.length)return null;
+  const header=states.a.table.head[+$('key-a').value];
+  const count=results.onlyLeft.length;
+  if(!CSVCheck.isIdHeader(header))return {issue:'为避免导出姓名或联系方式，请先用学号、工号、编号等编号列匹配。'};
+  if($('search').value.trim())return {issue:'请先清空搜索。催收清单只导出完整的「仅 A 表」，不能按显示值筛选。'};
+  return {header,count};
+}
+function showReminder(){
+  const state=reminderState();
+  $('reminder-confirm').checked=false;
+  $('export-reminder').disabled=true;
+  $('reminder').hidden=!state;
+  if(!state){
+    $('reminder').open=false;
+    $('reminder-note').textContent='';
+    return;
+  }
+  $('reminder-label').hidden=!!state.issue;
+  $('reminder-note').textContent=state.issue||
+    '共 '+state.count+' 条，跨全部页。只含 A 表「'+state.header.trim()+'」和类别「仅 A 表」，不含姓名列、源行号等其他字段。编号仍可识别个人；用 Excel 打开时请按文本导入。';
+  $('export-reminder').textContent=state.issue?'导出催收清单 CSV':'导出催收清单 CSV（'+state.count+' 条）';
+}
+$('reminder-confirm').onchange=()=>{
+  const state=reminderState();
+  $('export-reminder').disabled=!state||!!state.issue||!$('reminder-confirm').checked;
+};
+$('export-reminder').onclick=()=>{
+  const state=reminderState();
+  if(!state||state.issue||!$('reminder-confirm').checked)return;
+  downloadLines(CSVCheck.reminderLines(results,state.header),'名单对账_催收编号.csv');
+};
 function exportCSV(currentOnly){
   if(!results||(currentOnly&&!differences.includes(tab)))return;
   const field=CSVCheck.field;
