@@ -1,9 +1,12 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const states={a:{},b:{}},max=5*1024*1024,encoder=new TextEncoder();
-const categories={matched:'已匹配',onlyLeft:'仅 A 表',onlyRight:'仅 B 表',duplicates:'重复键',missing:'空匹配键'};
-const differences=['onlyLeft','onlyRight','duplicates','missing'];
-const notes={matched:'两边各有一条记录，匹配成功。',onlyLeft:'仅基准表有该键。用于报名对签到时，就是报名后未签到。',onlyRight:'仅核对表有该键。用于报名对签到时，就是签到表出现了未报名的编号。',duplicates:'同一匹配键在任一表出现多次。这些记录未自动配对，请人工核查。',missing:'所选匹配列为空或短行缺列。逐条保留，不与任何记录配对。'};
+const categories={matched:'已匹配',review:'同键待核',onlyLeft:'仅 A 表',onlyRight:'仅 B 表',duplicates:'重复键',missing:'空匹配键'};
+const differences=['review','onlyLeft','onlyRight','duplicates','missing'];
+const reasons={different:'显示值不一致',emptyLeft:'A 表显示值为空',emptyRight:'B 表显示值为空',emptyBoth:'两表显示值均为空'};
+const reviewOption=$('review-displays');
+const resultLabel=(k,g)=>k==='review'?reasons[g.reason]:categories[k];
+const notes={matched:'两边各有一条记录，匹配成功。',review:'两表的匹配键相同，但显示值不同或为空。请核对原始记录，导出时保留两行。',onlyLeft:'仅基准表有该键。用于报名对签到时，就是报名后未签到。',onlyRight:'仅核对表有该键。用于报名对签到时，就是签到表出现了未报名的编号。',duplicates:'同一匹配键在任一表出现多次。这些记录未自动配对，请人工核查。',missing:'所选匹配列为空或短行缺列。逐条保留，不与任何记录配对。'};
 const sample={a:'学号,姓名\n001,示例甲\n002,示例乙\n003,示例丙\n003,示例丙（复填）\n,未填写编号\n',b:'编号,签到人\n001,示例甲\n003,示例丙\n004,示例丁\n'};
 let results=null,tab='onlyLeft',page=0,timers={};
 const add=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==null)x.textContent=text;if(parent)parent.append(x);return x;};
@@ -30,7 +33,21 @@ function beginInput(side,keepSelection=false){
   invalidate();
   return s.token;
 }
-function updateReady(){$('compare').disabled=!states.a.table||!states.b.table;}
+function updateReady(){
+  const ready=!!(states.a.table&&states.b.table);
+  const eligible=ready&&['a','b'].every(side=>{
+    const name=+$('name-'+side).value;
+    return name>=0&&name!==+$('key-'+side).value;
+  });
+  // Never silently fall back to a key-only comparison after the user opts in.
+  reviewOption.disabled=!eligible&&!reviewOption.checked;
+  $('compare').disabled=!ready||(reviewOption.checked&&!eligible);
+  const note=$('review-note');
+  note.classList.toggle('error',ready&&reviewOption.checked&&!eligible);
+  if(!ready)note.textContent='例如按学号匹配，再检查姓名。';
+  else if(!eligible)note.textContent='请为两表各选一个不同于匹配列的显示列。'+(reviewOption.checked?'也可取消勾选，只按匹配列核对。':'');
+  else note.textContent=reviewOption.checked?'同一个编号下，显示值不同或为空的记录将归入「同键待核」。':'例如按学号匹配，再检查姓名。请先确认两边的显示列含义相同。';
+}
 function guess(headers,pattern,fallback){const i=headers.findIndex(h=>pattern.test(h.trim().toLowerCase()));return i<0?fallback:i;}
 function selectColumns(side,headers,old){
   const k=$('key-'+side),n=$('name-'+side);k.replaceChildren();n.replaceChildren();
@@ -109,33 +126,39 @@ function render(){
   current.hidden=tab==='matched';
   current.disabled=!count||current.hidden;
   current.textContent='导出'+(filtered?'筛选结果':categories[tab])+'（'+count+' 行）';
-  const unit=tab==='duplicates'?'组':tab==='matched'?'对':'条';
+  const unit=tab==='duplicates'?'组':(tab==='matched'||tab==='review')?'对':'条';
   const scope=filtered?'筛出 '+list.length+' / '+results[tab].length:'共 '+list.length;
-  $('detail').textContent=scope+' '+unit+'。'+notes[tab]+(tab==='duplicates'?' 按整组导出。':'');
+  const explanation=results.review&&tab==='matched'?'匹配键一致，显示值非空且一致。':notes[tab];
+  $('detail').textContent=scope+' '+unit+'。'+explanation+(tab==='duplicates'?' 按整组导出。':'');
   document.querySelector('.scroll').scrollTop=0;
   $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page===0;$('next').disabled=page+1>=pages;
   const b=$('rows');b.replaceChildren();
   for(const g of list.slice(page*perPage,(page+1)*perPage)){
     const row=add('tr',null,b);
-    add('td',g.key||'（空）',row);showEntries(row,g.left,'a');showEntries(row,g.right,'b');add('td',categories[tab],row);
+    add('td',g.key||'（空）',row);showEntries(row,g.left,'a');showEntries(row,g.right,'b');add('td',resultLabel(tab,g),row);
   }
   if(!list.length)add('td',filtered?'本类中无匹配项。请清空搜索或切换分类。':'这类没有记录。',add('tr',null,b)).colSpan=4;
 }
 function compare(){
   try{
     const a=states.a.table,b=states.b.table;
-    if(!a||!b)return;
+    if(!a||!b||$('compare').disabled)return;
     results=RosterCheck.compare(a.records,b.records,+$('key-a').value,+$('key-b').value);
+    if(reviewOption.checked){
+      results=RosterCheck.reviewDisplays(results,+$('name-a').value,+$('name-b').value);
+    }
     const f=$('filters');f.replaceChildren();
+    f.classList.toggle('with-review',!!results.review);
     for(const [k,name] of Object.entries(categories)){
+      if(!results[k])continue;
       const button=add('button',name,f);button.type='button';button.dataset.category=k;add('b',String(results[k].length),button);button.onclick=()=>setTab(k);
     }
-    const rows=differences.reduce((n,k)=>n+RosterCheck.rowCount(results[k]),0);
-    $('summary').textContent='已匹配 '+results.matched.length+' 对，差异涉及 '+rows+' 行。';
+    const rows=differences.reduce((n,k)=>n+RosterCheck.rowCount(results[k]||[]),0);
+    $('summary').textContent=(results.review?'两列一致 ':'已匹配 ')+results.matched.length+' 对，差异涉及 '+rows+' 行。';
     $('result').hidden=false;
     $('export').disabled=!rows;
     $('export').textContent='导出全部差异 CSV（'+rows+' 行）';
-    setTab(differences.find(k=>results[k].length)||'matched');
+    setTab(differences.find(k=>results[k]?.length)||'matched');
     $('result-heading').focus({preventScroll:true});
     $('result').scrollIntoView({block:'start'});
     status('核对完成：A 表 '+a.records.length+' 条，B 表 '+b.records.length+' 条。');
@@ -146,9 +169,10 @@ function exportCSV(currentOnly){
   const field=CSVCheck.field;
   const lines=[['结果','匹配键','来源表','记录行','显示值'].map(field).join(',')];
   for(const k of currentOnly?[tab]:differences){
+    if(!results[k])continue;
     for(const r of currentOnly?visibleGroups():results[k]){
       for(const [side,entries] of [['a',r.left],['b',r.right]]){
-        for(const e of entries) lines.push([categories[k],r.key,side.toUpperCase(),e.row,value(e.values,+$('name-'+side).value)].map(field).join(','));
+        for(const e of entries) lines.push([resultLabel(k,r),r.key,side.toUpperCase(),e.row,value(e.values,+$('name-'+side).value)].map(field).join(','));
       }
     }
   }
@@ -170,15 +194,27 @@ for(const side of ['a','b']){
     timers[side]=setTimeout(()=>parseSide(side),180);
   };
   $('key-'+side).onchange=()=>{invalidate();status('匹配列已更换，请重新对账。');};
-  $('name-'+side).onchange=()=>{page=0;render();};
+  $('name-'+side).onchange=()=>{
+    if(reviewOption.checked){
+      invalidate();status('显示列已更换，请重新对账。');
+    }else{
+      updateReady();page=0;render();
+    }
+  };
   parseSide(side);
 }
+reviewOption.onchange=()=>{
+  const hadResults=!!results;
+  invalidate();
+  status(hadResults?'核对规则已更换，请重新对账。':'');
+};
 $('compare').onclick=compare;
 $('export').onclick=()=>exportCSV(false);
 $('export-current').onclick=()=>exportCSV(true);
 $('search').oninput=()=>{page=0;render();};
 $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 function replaceBoth(text){
+  reviewOption.checked=false;
   for(const side of ['a','b']){
     beginInput(side);
     $('text-'+side).value=text[side];

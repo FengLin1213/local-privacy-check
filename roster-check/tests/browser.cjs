@@ -110,6 +110,73 @@ async function checkExport(p) {
   assert.equal(await p.inputValue('#search'),'');
 }
 
+async function checkReview(p) {
+  const option='#review-displays';
+  await p.click('#demo');
+  await paste(p,'#text-b',(await p.inputValue('#text-b')).replace('示例甲','示例乙'));
+  await p.check(option);
+  await p.click('#compare');
+  assert.match(await p.textContent('#summary'),/两列一致 0 对，差异涉及 8 行/);
+  assert.deepEqual(await p.locator('#filters b').allTextContents(),['0','1','1','1','1','1']);
+  assert.match(await p.textContent('#rows'),/显示值不一致/);
+  assert.deepEqual(await csvDownload(p,'#export-current'),[
+    ['显示值不一致','001','A','2','示例甲'],['显示值不一致','001','B','2','示例乙']
+  ]);
+  assert.equal((await csvDownload(p,'#export')).length,8);
+  await p.selectOption('#name-a','-1');
+  assert(await p.isDisabled('#compare') && await p.isDisabled('#export') && await p.isHidden('#result'));
+  assert(await p.isChecked(option));
+  await p.selectOption('#name-a','0');
+  assert(await p.isDisabled('#compare'));
+  await p.uncheck(option);
+  await p.click('#compare');
+  assert.match(await p.textContent('#summary'),/已匹配 1 对，差异涉及 6 行/);
+  assert(await p.isDisabled(option));
+  await p.selectOption('#name-a','1');
+  await p.check(option);
+  assert(await p.isHidden('#result') && await p.isDisabled('#export'));
+  await paste(p,'#text-a','编号,姓名,部门\n001,甲,一组\n002,,二组\n003,乙\n004,\n005,同名');
+  await paste(p,'#text-b','编号,签到人\n001, 甲 \n002,未填\n003,\n004,\n005,=1');
+  await p.click('#compare');
+  assert.deepEqual(await p.locator('#filters b').allTextContents(),['1','4','0','0','0','0']);
+  const rows=await csvDownload(p,'#export');
+  assert.deepEqual(rows.filter(r=>r[2]==='A').map(r=>r[0]),[
+    'A 表显示值为空','B 表显示值为空','两表显示值均为空','显示值不一致'
+  ]);
+  assert.equal(rows.at(-1)[4],"'=1");
+  assert.equal(rows.length,8);
+  assert(!JSON.stringify(rows).includes('二组'));
+  await p.fill('#search','同名');
+  assert.equal((await csvDownload(p,'#export-current')).length,2);
+  assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await p.selectOption('#name-a','2');
+  assert(await p.isHidden('#result') && await p.isDisabled('#export'));
+  await p.click('#compare');
+  assert.equal(await p.inputValue('#search'),'');
+  await p.click('#reset');
+  assert(!(await p.isChecked(option)));
+  assert(await p.isDisabled(option));
+}
+
+async function checkLimit(p) {
+  const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
+  for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
+  await p.check('#review-displays');
+  await p.click('#compare');
+  const counts=await p.locator('#filters b').allTextContents();
+  assert.deepEqual(counts,['49500','500','0','0','0','0']);
+  const exportRows=await csvDownload(p,'#export-current');
+  assert.equal(exportRows.length,1000);
+  await p.fill('#search','乙49900');
+  assert.equal(await p.locator('#rows tr').count(),1);
+  assert.match(await p.textContent('#rows'),/049900/);
+  await p.click('[data-category="matched"]');
+  await p.fill('#search','049999');
+  assert.equal(await p.locator('#rows tr').count(),1);
+  assert.match(await p.textContent('#rows'),/049999/);
+  console.log('50,000 + 50,000 rows: 49,500 equal pairs, 500 review pairs, 1,000 exported rows');
+}
+
 (async () => {
   const browser=await chromium.launch({executablePath,args:['--disable-gpu','--disable-dev-shm-usage']});
   try {
@@ -121,6 +188,8 @@ async function checkExport(p) {
       await p.goto(url);
       await checkInputs(p);
       await checkExport(p);
+      await checkReview(p);
+      if(width===1366&&process.env.ROSTER_STRESS==='1')await checkLimit(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');
       await p.close();

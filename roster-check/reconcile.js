@@ -45,6 +45,27 @@
     return result;
   }
 
+  // Optional second step, restricted to one-to-one key matches.
+  // Do not change the base reconciliation or discard the original cells.
+  function reviewDisplays(result, leftDisplay, rightDisplay) {
+    for (const index of [leftDisplay, rightDisplay]) {
+      if (!Number.isSafeInteger(index) || index < 0) throw new RangeError('请为两表选择有效的显示列');
+    }
+    if (result.review) throw new Error('请从原始匹配结果开始复核');
+    const matched = [], review = [];
+    for (const g of result.matched) {
+      const a = String(g.left[0].values[leftDisplay] ?? '').trim();
+      const b = String(g.right[0].values[rightDisplay] ?? '').trim();
+      if (a && a === b) {
+        matched.push(g);
+        continue;
+      }
+      const reason = a && b ? 'different' : a ? 'emptyRight' : b ? 'emptyLeft' : 'emptyBoth';
+      review.push({ ...g, reason });
+    }
+    return { ...result, matched, review };
+  }
+
   // A group is indivisible: a hit in either table keeps all records sharing that key.
   // Search only the selected display fields; do not leak hits from unrelated columns.
   function filterGroups(groups, query, leftDisplay, rightDisplay) {
@@ -59,5 +80,5 @@
     return groups.reduce((n, g) => n + g.left.length + g.right.length, 0);
   }
 
-  return { compare, filterGroups, rowCount };
+  return { compare, reviewDisplays, filterGroups, rowCount };
 });

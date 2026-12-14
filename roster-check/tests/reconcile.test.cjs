@@ -83,3 +83,50 @@ test('search handles short rows and counts missing records separately', () => {
   assert.equal(rowCount(filterGroups(r.missing,'无编号',1,1)),2);
   assert.equal(rowCount(filterGroups(r.missing,'无编号',1,-1)),1);
 });
+
+const { reviewDisplays } = require('../reconcile.js');
+test('secondary review is opt-in, trims only outside whitespace and respects independent columns', () => {
+  const r=compare([['1',' A '],['2','aa'],['3','003'],['4','a b']],
+                  [['A','1'],['AA','2'],['3','3'],['a  b','4']],0,1);
+  const reviewed=reviewDisplays(r,1,0);
+  assert.deepEqual(keys(reviewed.matched),['1']);
+  assert.deepEqual(keys(reviewed.review),['2','3','4']);
+  assert(reviewed.review.every(g=>g.reason==='different'));
+  assert.deepEqual(keys(r.matched),['1','2','3','4']);
+  assert.equal(r.review,undefined);
+  assert.equal(reviewed.matched[0].left[0].values[1],' A ');
+});
+test('secondary review never considers missing, null, whitespace or short-row displays equal', () => {
+  const r=compare([['1',' '],['2','右空'],['3',null],['4']],
+                  [['1','左空'],['2'],['3','\t'],['4']],0,0);
+  const reviewed=reviewDisplays(r,1,1);
+  assert.deepEqual(reviewed.review.map(g=>g.reason),['emptyLeft','emptyRight','emptyBoth','emptyBoth']);
+  assert.equal(reviewed.matched.length,0);
+});
+test('duplicate and missing identifiers take precedence over display checks', () => {
+  const r=compare([['X','X1'],['X','X2'],['','missing'],['A','L'],['P','P1']],
+                  [['X','X2'],['','missing'],['B','R'],['P','P2']],0,0);
+  const reviewed=reviewDisplays(r,1,1);
+  assert.deepEqual(keys(reviewed.review),['P']);
+  for(const key of ['duplicates','missing','onlyLeft','onlyRight']) assert.deepEqual(reviewed[key],r[key]);
+  assert.equal(rowCount(filterGroups(reviewed.review,'P2',1,1)),2);
+});
+test('review rejects invalid display indexes and repeated review of the same result', () => {
+  const r=compare([],[],0,0);
+  for(const bad of [-1,1.5,NaN,null,'1']) {
+    assert.throws(()=>reviewDisplays(r,bad,1));
+    assert.throws(()=>reviewDisplays(r,1,bad));
+  }
+  assert.throws(()=>reviewDisplays(reviewDisplays(r,1,1),1,1));
+});
+test('every source row occurs once across all review buckets, including mixed groups', () => {
+  const data=(n,step)=>Array.from({length:n},(_,i)=>[i%19?String(i%step):'',i%13?String(i%7):'']);
+  const left=data(187,133),right=data(166,147);
+  const review=reviewDisplays(compare(left,right,0,0),1,1);
+  const groups=Object.values(review).flat();
+  assert.equal(rowCount(groups),left.length+right.length);
+  for(const [side,rows] of [['left',left],['right',right]]){
+    const indexes=groups.flatMap(g=>g[side].map(r=>r.row)).sort((a,b)=>a-b);
+    assert.deepEqual(indexes,rows.map((_,i)=>i+2));
+  }
+});
