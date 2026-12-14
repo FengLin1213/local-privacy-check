@@ -40,6 +40,30 @@ details div{white-space:pre-wrap}
 .secondary-check input{margin:0;width:17px;height:17px;accent-color:var(--blue)}
 .secondary-check span{overflow-wrap:anywhere}
 @media(min-width:741px){.filters.with-review{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+#round{margin-bottom:16px;border-color:#a7c0e0;scroll-margin-top:16px}
+#round-state{margin:10px 0 0;color:var(--navy);font-weight:650;font-size:.9rem}
+#round-detail{margin-top:12px}
+#track-offer,.round-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.83rem}
+#track-offer{margin:12px 0 6px;padding:10px;background:#f4f7fb;border-radius:8px}
+#track-offer span{margin:0}
+#track-round,#add-sample{color:var(--blue);border-color:#bccdec}
+#change-kind{width:auto;max-width:100%;padding:7px}
+#export-changes{margin-left:auto}
+#change-rows{list-style:none;padding:0;margin:10px 0 0;max-height:295px;overflow:auto}
+#change-rows li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:.84rem;overflow-wrap:anywhere}
+#change-rows small{display:block;color:var(--muted)}
+#change-rows b{font-family:ui-monospace,monospace}
+@media(max-width:540px){
+  #round .round-actions,#change-kind,#export-changes,#track-round{width:100%}
+  #round .round-actions button{flex:1 1 auto}
+  #round .round-actions label{font-size:.8rem}
+  #round #change-rows li{grid-template-columns:1fr;gap:3px}
+  #change-rows small{display:inline;margin-left:7px}
+}
+
+#round-state span{display:inline-block;white-space:nowrap;margin:0 8px 6px 0;padding:4px 8px;font-size:.82rem;font-weight:600;background:var(--soft);border-radius:5px}
+#round-state span:first-child{color:#215344;background:#e8f3ee}
 </style><!--
 MIT License
 
@@ -65,7 +89,7 @@ SOFTWARE.
 
 -->
 </head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.2.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.3.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><button id="demo">载入样例 <span aria-hidden="true">↗</span></button></section>
 <section aria-label="导入两份名单" class="inputs">
 <div class="panel" id="panel-a"><div class="panel-head"><span class="slot">A</span><h2>基准表 <small>例如报名表</small></h2></div><label class="picker">选择 CSV 或 TSV<input id="file-a" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"></label><label class="small-label" for="text-a">或粘贴含表头的表格</label><textarea id="text-a" rows="4" spellcheck="false" placeholder="学号,姓名&#10;001,示例甲"></textarea><div class="options"><label>匹配列 <select id="key-a" disabled></select></label><label>显示列 <select id="name-a" disabled></select></label></div><p id="note-a" class="note" aria-live="polite"></p></div>
@@ -76,8 +100,35 @@ SOFTWARE.
   <span id="review-note" aria-live="polite">例如按学号匹配，再检查姓名。</span>
 </div>
 <div class="actions"><button id="compare" class="primary" disabled>开始对账 <span aria-hidden="true">→</span></button><button id="reset">清空两表</button><p id="status" role="status" aria-live="polite"></p></div>
+<section id="round" class="panel" hidden aria-labelledby="round-title">
+  <div class="results-head">
+    <div><p class="eyebrow">FOLLOW-UP</p><h2 id="round-title" tabindex="-1">补交前后对比</h2></div>
+    <div class="round-actions">
+      <button id="add-sample" hidden>模拟 002 补交</button>
+      <button id="replace-b">更新 B 表</button>
+      <button id="stop-round">结束对照</button>
+    </div>
+  </div>
+  <p id="round-note" class="note"></p>
+  <p id="round-state" role="status"></p>
+  <div id="round-detail" hidden>
+    <div class="round-actions">
+      <label for="change-kind">查看变化</label>
+      <select id="change-kind"></select>
+      <button id="export-changes" disabled>导出变化 CSV</button>
+    </div>
+    <ol id="change-rows" aria-label="按 A 表行号排列的变化"></ol>
+    <div id="change-pager" class="pager">
+      <button id="change-prev">上一页</button><span id="change-page"></span><button id="change-next">下一页</button>
+    </div>
+  </div>
+</section>
 <section id="result" class="panel results" hidden aria-labelledby="result-heading">
 <div class="results-head"><div><p class="eyebrow">RECONCILIATION</p><h2 id="result-heading" tabindex="-1">对账结果</h2><p id="summary" class="note"></p></div><button id="export" disabled>导出全部差异 CSV</button></div>
+<div id="track-offer">
+  <button id="track-round">将本轮设为对照</button>
+  <span id="track-note" class="note">等收到补交后，替换完整 B 表即可查看变化。</span>
+</div>
 <div class="filters" id="filters" role="group" aria-label="按结果筛选"></div>
 <div class="tools">
   <label for="search">在本类中查找</label>
@@ -273,6 +324,48 @@ SOFTWARE.
 
   return { compare, reviewDisplays, filterGroups, rowCount };
 });
+</script><script>// In-memory follow-up for a *fixed* A list. The UI discards the snapshot on any
+// edit to A or to the comparison rules. No old cell values or group references.
+(function(root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.RosterFollowup = api;
+})(globalThis, function() {
+  'use strict';
+
+  function snapshot(result) {
+    const states = new Map();
+    for (const category of ['matched','onlyLeft','duplicates','review']) {
+      for (const group of result[category] || []) {
+        // Include a repeated B key if and only if that key is unique in A.
+        if (!group.key || group.left.length !== 1) continue;
+        states.set(group.left[0].row, group.reason || category);
+      }
+    }
+    return states;
+  }
+
+  function compareRounds(before, after) {
+    const changes = [];
+    const counts = { gained: 0, lost: 0, other: 0, unchanged: 0 };
+    for (const [row, previous] of before) {
+      if (!after.has(row)) throw Error('A 表范围不同，请重新设置对照。');
+      const current = after.get(row);
+      if (previous === current) {
+        counts.unchanged++;
+        continue;
+      }
+      const kind = current === 'matched' ? 'gained' : previous === 'matched' ? 'lost' : 'other';
+      counts[kind]++;
+      changes.push({row, previous, current, kind});
+    }
+    if (before.size !== after.size) throw Error('A 表范围不同，请重新设置对照。');
+    changes.sort((a,b)=>a.row-b.row);
+    return {changes, counts};
+  }
+
+  return { snapshot, compareRounds };
+});
 </script><script>'use strict';
 const $=id=>document.getElementById(id);
 const states={a:{},b:{}},max=5*1024*1024,encoder=new TextEncoder();
@@ -286,7 +379,140 @@ const sample={a:'学号,姓名\n001,示例甲\n002,示例乙\n003,示例丙\n003
 let results=null,tab='onlyLeft',page=0,timers={};
 const add=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==null)x.textContent=text;if(parent)parent.append(x);return x;};
 function status(s,isError=false){$('status').textContent=s;$('status').classList.toggle('error',isError);}
+// Keep only row -> status and B column labels/indexes, never the old B records.
+let anchor=null,movement=null,changePage=0;
+const changeLabels={all:'全部变化',gained:'新增匹配',lost:'原匹配转待核',other:'其他状态变化'};
+const roundLabel=code=>reasons[code]||categories[code];
+const changePageSize=30;
+function schemaB(){
+  const key=+$('key-b').value,name=+$('name-b').value;
+  const head=states.b.table.head;
+  return {key,keyName:head[key],name,nameName:head[name]};
+}
+function compatibleB(){
+  if(!anchor||!states.b.table)return true;
+  const prev=anchor.schema,now=schemaB();
+  return prev.key===now.key&&prev.keyName===now.keyName&&
+    (!reviewOption.checked||(prev.name===now.name&&prev.nameName===now.nameName));
+}
+function clearChanges(){
+  movement=null;changePage=0;
+  $('round-detail').hidden=true;
+  $('export-changes').disabled=true;
+  $('change-rows').replaceChildren();
+  $('change-kind').replaceChildren();
+  $('round-state').textContent='';
+  $('add-sample').hidden=true;
+}
+function endRound(){
+  anchor=null;clearChanges();
+  $('round').hidden=true;$('round-note').textContent='';
+  $('track-offer').hidden=false;
+  $('track-round').textContent='将本轮设为对照';
+  $('track-note').textContent='等收到补交后，替换完整 B 表即可查看变化。';
+}
+function promptRound(){
+  if(!anchor||movement)return;
+  const compatible=compatibleB();
+  $('round-state').classList.toggle('error',!compatible);
+  $('round-state').textContent=compatible
+    ?'请提供更新后的完整 B 表，再点「开始对账」。仅导入新补交的几行会把原有记录当成缺项。'
+    :'B 表的核对列名或位置已变。请恢复对照时的表头和列顺序，或结束对照后单独核对。';
+}
+function startRound(){
+  if(!results)return;
+  const rows=RosterFollowup.snapshot(results);
+  if(!rows.size)return;
+  anchor={rows,schema:schemaB()};
+  clearChanges();
+  $('round').hidden=false;$('track-offer').hidden=true;
+  const skipped=states.a.table.records.length-rows.size;
+  $('round-note').textContent='对照 '+rows.size+' 个 A 表唯一编号'+
+    (skipped?'，跳过空编号或重复编号 '+skipped+' 行':'')+'。仅在本页保留。修改 A 表、核对规则或清空会结束对照。';
+  promptRound();
+  $('add-sample').hidden=!(sample.a===$('text-a').value&&sample.b===$('text-b').value&&
+    $('key-a').value==='0'&&$('key-b').value==='0');
+  $('round-title').focus({preventScroll:true});
+  $('round').scrollIntoView({block:'start'});
+}
+function updateRound(){
+  const current=RosterFollowup.snapshot(results);
+  $('track-offer').hidden=false;
+  $('track-round').disabled=!current.size;
+  if(!anchor){
+    $('track-note').textContent=current.size?'等收到补交后，替换完整 B 表即可查看变化。':'A 表没有可用于跨轮对照的非空唯一编号。';
+    return;
+  }
+  movement=RosterFollowup.compareRounds(anchor.rows,current);
+  $('track-round').textContent='改用本轮作对照';
+  $('track-note').textContent='替换原对照后，下一次将与本轮比较。';
+  $('add-sample').hidden=true;
+  const {counts,changes}=movement;
+  $('round-state').classList.remove('error');
+  const report=$('round-state');report.replaceChildren();
+  if(changes.length){
+    for(const [label,count] of [['新增匹配',counts.gained],['原匹配转待核',counts.lost],['其他变化',counts.other],['未变',counts.unchanged]]){
+      add('span',label+' '+count,report);
+    }
+  }else report.textContent='对照的 '+counts.unchanged+' 个编号状态均未变化。';
+  $('round-detail').hidden=!changes.length;
+  $('export-changes').disabled=!changes.length;
+  const picker=$('change-kind');picker.replaceChildren();
+  for(const [kind,label] of Object.entries(changeLabels)){
+    const n=kind==='all'?changes.length:counts[kind];
+    if(n)add('option',label+'（'+n+'）',picker).value=kind;
+  }
+  changePage=0;renderChanges();
+}
+function pickedChanges(){
+  const kind=$('change-kind').value;
+  return kind==='all'?movement.changes:movement.changes.filter(c=>c.kind===kind);
+}
+function changeKey(row){
+  return states.a.table.records[row-2][+$('key-a').value].trim();
+}
+function renderChanges(){
+  const body=$('change-rows');body.replaceChildren();body.scrollTop=0;
+  if(!movement||!movement.changes.length)return;
+  const list=pickedChanges(),pages=Math.ceil(list.length/changePageSize);
+  $('change-pager').hidden=pages<=1;
+  $('change-prev').disabled=!changePage;$('change-next').disabled=changePage+1>=pages;
+  $('change-page').textContent=(changePage+1)+' / '+pages;
+  $('export-changes').textContent='导出变化 CSV（'+list.length+' 行）';
+  for(const c of list.slice(changePage*changePageSize,(changePage+1)*changePageSize)){
+    const li=add('li',null,body),id=add('span',null,li);
+    add('b',changeKey(c.row),id);add('small','A 表第 '+c.row+' 行',id);
+    add('span',roundLabel(c.previous)+' → '+roundLabel(c.current),li);
+  }
+}
+function exportChanges(){
+  if(!movement||!movement.changes.length)return;
+  const lines=[['变化','匹配键','A 表记录行','对照状态','当前状态'].map(CSVCheck.field).join(',')];
+  for(const c of pickedChanges()){
+    lines.push([changeLabels[c.kind],changeKey(c.row),c.row,roundLabel(c.previous),roundLabel(c.current)]
+      .map(CSVCheck.field).join(','));
+  }
+  downloadLines(lines,'名单对账_补交变化.csv');
+}
+$('track-round').onclick=startRound;
+$('stop-round').onclick=()=>{endRound();updateReady();status('已结束对照。');};
+$('replace-b').onclick=()=>{
+  $('panel-b').scrollIntoView({block:'center'});
+  $('text-b').focus({preventScroll:true});
+};
+$('add-sample').onclick=()=>{
+  if(!anchor||$('text-a').value!==sample.a||$('text-b').value!==sample.b)return;
+  beginInput('b',true);
+  $('text-b').value=sample.b+'002,示例乙\n';
+  parseSide('b');compare();
+};
+$('change-kind').onchange=()=>{changePage=0;renderChanges();};
+$('change-prev').onclick=()=>{changePage--;renderChanges();};
+$('change-next').onclick=()=>{changePage++;renderChanges();};
+$('export-changes').onclick=exportChanges;
+
 function invalidate(){
+  clearChanges();
   results=null;$('result').hidden=true;
   $('export').disabled=$('export-current').disabled=true;
   $('search').value='';
@@ -294,6 +520,7 @@ function invalidate(){
   updateReady();
 }
 function beginInput(side,keepSelection=false){
+  if(side==='a')endRound();
   const s=states[side];
   clearTimeout(timers[side]);
   s.token=(s.token||0)+1;
@@ -316,7 +543,8 @@ function updateReady(){
   });
   // Never silently fall back to a key-only comparison after the user opts in.
   reviewOption.disabled=!eligible&&!reviewOption.checked;
-  $('compare').disabled=!ready||(reviewOption.checked&&!eligible);
+  $('compare').disabled=!ready||(reviewOption.checked&&!eligible)||!compatibleB();
+  promptRound();
   const note=$('review-note');
   note.classList.toggle('error',ready&&reviewOption.checked&&!eligible);
   if(!ready)note.textContent='例如按学号匹配，再检查姓名。';
@@ -335,7 +563,7 @@ function selectColumns(side,headers,old){
 }
 function parseSide(side){
   const s=states[side],t=$('text-'+side).value, note=$('note-'+side);
-  const prev=s.selection;
+  const prev=side==='b'&&anchor?anchor.schema:s.selection;
   s.table=null;note.classList.remove('error');
   try{
     if(!t.trim()){selectColumns(side,[]);note.textContent='待导入。';updateReady();return;}
@@ -434,8 +662,9 @@ function compare(){
     $('export').disabled=!rows;
     $('export').textContent='导出全部差异 CSV（'+rows+' 行）';
     setTab(differences.find(k=>results[k]?.length)||'matched');
-    $('result-heading').focus({preventScroll:true});
-    $('result').scrollIntoView({block:'start'});
+    updateRound();
+    $(anchor?'round-title':'result-heading').focus({preventScroll:true});
+    $(anchor?'round':'result').scrollIntoView({block:'start'});
     status('核对完成：A 表 '+a.records.length+' 条，B 表 '+b.records.length+' 条。');
   }catch(e){invalidate();status(e.message,true);}
 }
@@ -451,9 +680,12 @@ function exportCSV(currentOnly){
       }
     }
   }
+  downloadLines(lines,currentOnly?'名单对账_'+categories[tab]+'.csv':'名单对账_差异.csv');
+}
+function downloadLines(lines,filename){
   if(lines.length===1)return;
   const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
-  const a=add('a',null,document.body);a.href=url;a.download=currentOnly?'名单对账_'+categories[tab]+'.csv':'名单对账_差异.csv';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const a=add('a',null,document.body);a.href=url;a.download=filename;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 for(const side of ['a','b']){
   $('file-'+side).onchange=e=>{
@@ -468,10 +700,10 @@ for(const side of ['a','b']){
     status(needsReview?'名单已修改，请重新对账。':'');
     timers[side]=setTimeout(()=>parseSide(side),180);
   };
-  $('key-'+side).onchange=()=>{invalidate();status('匹配列已更换，请重新对账。');};
+  $('key-'+side).onchange=()=>{endRound();invalidate();status('匹配列已更换，请重新对账。');};
   $('name-'+side).onchange=()=>{
     if(reviewOption.checked){
-      invalidate();status('显示列已更换，请重新对账。');
+      endRound();invalidate();status('显示列已更换，请重新对账。');
     }else{
       updateReady();page=0;render();
     }
@@ -480,7 +712,7 @@ for(const side of ['a','b']){
 }
 reviewOption.onchange=()=>{
   const hadResults=!!results;
-  invalidate();
+  endRound();invalidate();
   status(hadResults?'核对规则已更换，请重新对账。':'');
 };
 $('compare').onclick=compare;

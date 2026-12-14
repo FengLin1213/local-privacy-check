@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
-<link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.2.0</small></div><span class="private">● 仅本机处理</span></header>
+<link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="app.js"></script></head>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.3.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><button id="demo">载入样例 <span aria-hidden="true">↗</span></button></section>
 <section aria-label="导入两份名单" class="inputs">
 <div class="panel" id="panel-a"><div class="panel-head"><span class="slot">A</span><h2>基准表 <small>例如报名表</small></h2></div><label class="picker">选择 CSV 或 TSV<input id="file-a" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"></label><label class="small-label" for="text-a">或粘贴含表头的表格</label><textarea id="text-a" rows="4" spellcheck="false" placeholder="学号,姓名&#10;001,示例甲"></textarea><div class="options"><label>匹配列 <select id="key-a" disabled></select></label><label>显示列 <select id="name-a" disabled></select></label></div><p id="note-a" class="note" aria-live="polite"></p></div>
@@ -12,8 +12,35 @@
   <span id="review-note" aria-live="polite">例如按学号匹配，再检查姓名。</span>
 </div>
 <div class="actions"><button id="compare" class="primary" disabled>开始对账 <span aria-hidden="true">→</span></button><button id="reset">清空两表</button><p id="status" role="status" aria-live="polite"></p></div>
+<section id="round" class="panel" hidden aria-labelledby="round-title">
+  <div class="results-head">
+    <div><p class="eyebrow">FOLLOW-UP</p><h2 id="round-title" tabindex="-1">补交前后对比</h2></div>
+    <div class="round-actions">
+      <button id="add-sample" hidden>模拟 002 补交</button>
+      <button id="replace-b">更新 B 表</button>
+      <button id="stop-round">结束对照</button>
+    </div>
+  </div>
+  <p id="round-note" class="note"></p>
+  <p id="round-state" role="status"></p>
+  <div id="round-detail" hidden>
+    <div class="round-actions">
+      <label for="change-kind">查看变化</label>
+      <select id="change-kind"></select>
+      <button id="export-changes" disabled>导出变化 CSV</button>
+    </div>
+    <ol id="change-rows" aria-label="按 A 表行号排列的变化"></ol>
+    <div id="change-pager" class="pager">
+      <button id="change-prev">上一页</button><span id="change-page"></span><button id="change-next">下一页</button>
+    </div>
+  </div>
+</section>
 <section id="result" class="panel results" hidden aria-labelledby="result-heading">
 <div class="results-head"><div><p class="eyebrow">RECONCILIATION</p><h2 id="result-heading" tabindex="-1">对账结果</h2><p id="summary" class="note"></p></div><button id="export" disabled>导出全部差异 CSV</button></div>
+<div id="track-offer">
+  <button id="track-round">将本轮设为对照</button>
+  <span id="track-note" class="note">等收到补交后，替换完整 B 表即可查看变化。</span>
+</div>
 <div class="filters" id="filters" role="group" aria-label="按结果筛选"></div>
 <div class="tools">
   <label for="search">在本类中查找</label>

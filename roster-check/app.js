@@ -11,7 +11,140 @@ const sample={a:'学号,姓名\n001,示例甲\n002,示例乙\n003,示例丙\n003
 let results=null,tab='onlyLeft',page=0,timers={};
 const add=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==null)x.textContent=text;if(parent)parent.append(x);return x;};
 function status(s,isError=false){$('status').textContent=s;$('status').classList.toggle('error',isError);}
+// Keep only row -> status and B column labels/indexes, never the old B records.
+let anchor=null,movement=null,changePage=0;
+const changeLabels={all:'全部变化',gained:'新增匹配',lost:'原匹配转待核',other:'其他状态变化'};
+const roundLabel=code=>reasons[code]||categories[code];
+const changePageSize=30;
+function schemaB(){
+  const key=+$('key-b').value,name=+$('name-b').value;
+  const head=states.b.table.head;
+  return {key,keyName:head[key],name,nameName:head[name]};
+}
+function compatibleB(){
+  if(!anchor||!states.b.table)return true;
+  const prev=anchor.schema,now=schemaB();
+  return prev.key===now.key&&prev.keyName===now.keyName&&
+    (!reviewOption.checked||(prev.name===now.name&&prev.nameName===now.nameName));
+}
+function clearChanges(){
+  movement=null;changePage=0;
+  $('round-detail').hidden=true;
+  $('export-changes').disabled=true;
+  $('change-rows').replaceChildren();
+  $('change-kind').replaceChildren();
+  $('round-state').textContent='';
+  $('add-sample').hidden=true;
+}
+function endRound(){
+  anchor=null;clearChanges();
+  $('round').hidden=true;$('round-note').textContent='';
+  $('track-offer').hidden=false;
+  $('track-round').textContent='将本轮设为对照';
+  $('track-note').textContent='等收到补交后，替换完整 B 表即可查看变化。';
+}
+function promptRound(){
+  if(!anchor||movement)return;
+  const compatible=compatibleB();
+  $('round-state').classList.toggle('error',!compatible);
+  $('round-state').textContent=compatible
+    ?'请提供更新后的完整 B 表，再点「开始对账」。仅导入新补交的几行会把原有记录当成缺项。'
+    :'B 表的核对列名或位置已变。请恢复对照时的表头和列顺序，或结束对照后单独核对。';
+}
+function startRound(){
+  if(!results)return;
+  const rows=RosterFollowup.snapshot(results);
+  if(!rows.size)return;
+  anchor={rows,schema:schemaB()};
+  clearChanges();
+  $('round').hidden=false;$('track-offer').hidden=true;
+  const skipped=states.a.table.records.length-rows.size;
+  $('round-note').textContent='对照 '+rows.size+' 个 A 表唯一编号'+
+    (skipped?'，跳过空编号或重复编号 '+skipped+' 行':'')+'。仅在本页保留。修改 A 表、核对规则或清空会结束对照。';
+  promptRound();
+  $('add-sample').hidden=!(sample.a===$('text-a').value&&sample.b===$('text-b').value&&
+    $('key-a').value==='0'&&$('key-b').value==='0');
+  $('round-title').focus({preventScroll:true});
+  $('round').scrollIntoView({block:'start'});
+}
+function updateRound(){
+  const current=RosterFollowup.snapshot(results);
+  $('track-offer').hidden=false;
+  $('track-round').disabled=!current.size;
+  if(!anchor){
+    $('track-note').textContent=current.size?'等收到补交后，替换完整 B 表即可查看变化。':'A 表没有可用于跨轮对照的非空唯一编号。';
+    return;
+  }
+  movement=RosterFollowup.compareRounds(anchor.rows,current);
+  $('track-round').textContent='改用本轮作对照';
+  $('track-note').textContent='替换原对照后，下一次将与本轮比较。';
+  $('add-sample').hidden=true;
+  const {counts,changes}=movement;
+  $('round-state').classList.remove('error');
+  const report=$('round-state');report.replaceChildren();
+  if(changes.length){
+    for(const [label,count] of [['新增匹配',counts.gained],['原匹配转待核',counts.lost],['其他变化',counts.other],['未变',counts.unchanged]]){
+      add('span',label+' '+count,report);
+    }
+  }else report.textContent='对照的 '+counts.unchanged+' 个编号状态均未变化。';
+  $('round-detail').hidden=!changes.length;
+  $('export-changes').disabled=!changes.length;
+  const picker=$('change-kind');picker.replaceChildren();
+  for(const [kind,label] of Object.entries(changeLabels)){
+    const n=kind==='all'?changes.length:counts[kind];
+    if(n)add('option',label+'（'+n+'）',picker).value=kind;
+  }
+  changePage=0;renderChanges();
+}
+function pickedChanges(){
+  const kind=$('change-kind').value;
+  return kind==='all'?movement.changes:movement.changes.filter(c=>c.kind===kind);
+}
+function changeKey(row){
+  return states.a.table.records[row-2][+$('key-a').value].trim();
+}
+function renderChanges(){
+  const body=$('change-rows');body.replaceChildren();body.scrollTop=0;
+  if(!movement||!movement.changes.length)return;
+  const list=pickedChanges(),pages=Math.ceil(list.length/changePageSize);
+  $('change-pager').hidden=pages<=1;
+  $('change-prev').disabled=!changePage;$('change-next').disabled=changePage+1>=pages;
+  $('change-page').textContent=(changePage+1)+' / '+pages;
+  $('export-changes').textContent='导出变化 CSV（'+list.length+' 行）';
+  for(const c of list.slice(changePage*changePageSize,(changePage+1)*changePageSize)){
+    const li=add('li',null,body),id=add('span',null,li);
+    add('b',changeKey(c.row),id);add('small','A 表第 '+c.row+' 行',id);
+    add('span',roundLabel(c.previous)+' → '+roundLabel(c.current),li);
+  }
+}
+function exportChanges(){
+  if(!movement||!movement.changes.length)return;
+  const lines=[['变化','匹配键','A 表记录行','对照状态','当前状态'].map(CSVCheck.field).join(',')];
+  for(const c of pickedChanges()){
+    lines.push([changeLabels[c.kind],changeKey(c.row),c.row,roundLabel(c.previous),roundLabel(c.current)]
+      .map(CSVCheck.field).join(','));
+  }
+  downloadLines(lines,'名单对账_补交变化.csv');
+}
+$('track-round').onclick=startRound;
+$('stop-round').onclick=()=>{endRound();updateReady();status('已结束对照。');};
+$('replace-b').onclick=()=>{
+  $('panel-b').scrollIntoView({block:'center'});
+  $('text-b').focus({preventScroll:true});
+};
+$('add-sample').onclick=()=>{
+  if(!anchor||$('text-a').value!==sample.a||$('text-b').value!==sample.b)return;
+  beginInput('b',true);
+  $('text-b').value=sample.b+'002,示例乙\n';
+  parseSide('b');compare();
+};
+$('change-kind').onchange=()=>{changePage=0;renderChanges();};
+$('change-prev').onclick=()=>{changePage--;renderChanges();};
+$('change-next').onclick=()=>{changePage++;renderChanges();};
+$('export-changes').onclick=exportChanges;
+
 function invalidate(){
+  clearChanges();
   results=null;$('result').hidden=true;
   $('export').disabled=$('export-current').disabled=true;
   $('search').value='';
@@ -19,6 +152,7 @@ function invalidate(){
   updateReady();
 }
 function beginInput(side,keepSelection=false){
+  if(side==='a')endRound();
   const s=states[side];
   clearTimeout(timers[side]);
   s.token=(s.token||0)+1;
@@ -41,7 +175,8 @@ function updateReady(){
   });
   // Never silently fall back to a key-only comparison after the user opts in.
   reviewOption.disabled=!eligible&&!reviewOption.checked;
-  $('compare').disabled=!ready||(reviewOption.checked&&!eligible);
+  $('compare').disabled=!ready||(reviewOption.checked&&!eligible)||!compatibleB();
+  promptRound();
   const note=$('review-note');
   note.classList.toggle('error',ready&&reviewOption.checked&&!eligible);
   if(!ready)note.textContent='例如按学号匹配，再检查姓名。';
@@ -60,7 +195,7 @@ function selectColumns(side,headers,old){
 }
 function parseSide(side){
   const s=states[side],t=$('text-'+side).value, note=$('note-'+side);
-  const prev=s.selection;
+  const prev=side==='b'&&anchor?anchor.schema:s.selection;
   s.table=null;note.classList.remove('error');
   try{
     if(!t.trim()){selectColumns(side,[]);note.textContent='待导入。';updateReady();return;}
@@ -159,8 +294,9 @@ function compare(){
     $('export').disabled=!rows;
     $('export').textContent='导出全部差异 CSV（'+rows+' 行）';
     setTab(differences.find(k=>results[k]?.length)||'matched');
-    $('result-heading').focus({preventScroll:true});
-    $('result').scrollIntoView({block:'start'});
+    updateRound();
+    $(anchor?'round-title':'result-heading').focus({preventScroll:true});
+    $(anchor?'round':'result').scrollIntoView({block:'start'});
     status('核对完成：A 表 '+a.records.length+' 条，B 表 '+b.records.length+' 条。');
   }catch(e){invalidate();status(e.message,true);}
 }
@@ -176,9 +312,12 @@ function exportCSV(currentOnly){
       }
     }
   }
+  downloadLines(lines,currentOnly?'名单对账_'+categories[tab]+'.csv':'名单对账_差异.csv');
+}
+function downloadLines(lines,filename){
   if(lines.length===1)return;
   const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
-  const a=add('a',null,document.body);a.href=url;a.download=currentOnly?'名单对账_'+categories[tab]+'.csv':'名单对账_差异.csv';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const a=add('a',null,document.body);a.href=url;a.download=filename;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 for(const side of ['a','b']){
   $('file-'+side).onchange=e=>{
@@ -193,10 +332,10 @@ for(const side of ['a','b']){
     status(needsReview?'名单已修改，请重新对账。':'');
     timers[side]=setTimeout(()=>parseSide(side),180);
   };
-  $('key-'+side).onchange=()=>{invalidate();status('匹配列已更换，请重新对账。');};
+  $('key-'+side).onchange=()=>{endRound();invalidate();status('匹配列已更换，请重新对账。');};
   $('name-'+side).onchange=()=>{
     if(reviewOption.checked){
-      invalidate();status('显示列已更换，请重新对账。');
+      endRound();invalidate();status('显示列已更换，请重新对账。');
     }else{
       updateReady();page=0;render();
     }
@@ -205,7 +344,7 @@ for(const side of ['a','b']){
 }
 reviewOption.onchange=()=>{
   const hadResults=!!results;
-  invalidate();
+  endRound();invalidate();
   status(hadResults?'核对规则已更换，请重新对账。':'');
 };
 $('compare').onclick=compare;

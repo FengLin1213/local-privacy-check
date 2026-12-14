@@ -158,6 +158,72 @@ async function checkReview(p) {
   assert(await p.isDisabled(option));
 }
 
+async function changeDownload(p) {
+  const [download]=await Promise.all([p.waitForEvent('download'),p.click('#export-changes')]);
+  const rows=parse(await readFile(await download.path(),'utf8'));
+  assert.deepEqual(rows.shift(),['变化','匹配键','A 表记录行','对照状态','当前状态']);
+  return rows;
+}
+async function checkRounds(p) {
+  await p.click('#demo');
+  await p.click('#track-round');
+  assert.match(await p.textContent('#round-note'),/2 个 A 表唯一编号.*跳过.*3 行/);
+  await p.click('#add-sample');
+  assert.deepEqual(await changeDownload(p),[['新增匹配','002','3','仅 A 表','已匹配']]);
+  assert.equal((await csvDownload(p,'#export')).length,5);
+  await p.click('#track-round');
+  await p.click('#compare');
+  assert.match(await p.textContent('#round-state'),/均未变化/);
+  assert(await p.isHidden('#round-detail') && await p.isDisabled('#export-changes'));
+  await p.setInputFiles('#file-b',{name:'new.csv',mimeType:'text/csv',buffer:Buffer.from('改列,签到人\n001,甲')});
+  await p.waitForSelector('#round-state.error');
+  assert(await p.isDisabled('#compare') && await p.isHidden('#result'));
+  await p.setInputFiles('#file-b',{name:'new.csv',mimeType:'text/csv',buffer:Buffer.from('编号,签到人\n002,示例乙')});
+  await p.click('#compare');
+  assert.deepEqual(await changeDownload(p),[['原匹配转待核','001','2','已匹配','仅 A 表']]);
+  await paste(p,'#text-a','学号,姓名\n001,甲');
+  assert(await p.isHidden('#round') && await p.isDisabled('#export-changes'));
+  assert.equal(await p.textContent('#change-rows'),'');
+  await p.click('#compare');
+  await p.click('#track-round');
+  await p.check('#review-displays');
+  assert(await p.isHidden('#round') && await p.isHidden('#result'));
+  await p.click('#reset');
+
+  const keys=Array.from({length:41},(_,i)=>'K'+i+',name'+i);
+  await paste(p,'#text-a',['编号,姓名',...keys,'=1,private','M,甲','N,乙'].join('\n'));
+  await paste(p,'#text-b','编号,姓名\nM,甲\nN,不一致');
+  await p.check('#review-displays');
+  await p.click('#compare');
+  await p.click('#track-round');
+  await paste(p,'#text-b',['编号,姓名',...keys,'=1,private','M,乙','N,'].join('\n'));
+  await p.click('#compare');
+  assert.match(await p.textContent('#round-state'),/新增匹配 42.*原匹配转待核 1.*其他变化 1/);
+  assert.equal((await changeDownload(p)).length,44);
+  await p.selectOption('#change-kind','gained');
+  await p.click('#change-next');
+  assert.equal(await p.textContent('#change-page'),'2 / 2');
+  const gained=await changeDownload(p);
+  assert.equal(gained.length,42);
+  assert.deepEqual(gained.at(-1),['新增匹配',"'=1",'43','仅 A 表','已匹配']);
+  assert(!JSON.stringify(gained).includes('private'));
+  await p.selectOption('#change-kind','lost');
+  assert.deepEqual(await changeDownload(p),[['原匹配转待核','M','44','已匹配','显示值不一致']]);
+  await p.selectOption('#change-kind','other');
+  assert.deepEqual(await changeDownload(p),[['其他状态变化','N','45','显示值不一致','B 表显示值为空']]);
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.click('#stop-round');
+  assert(await p.isHidden('#round') && await p.isVisible('#result'));
+  await p.click('#track-round');
+  await p.click('#reset');
+  assert(await p.isHidden('#round') && await p.isDisabled('#export-changes'));
+  await paste(p,'#text-a','编号,姓名\nX,甲\nX,乙\n,空');
+  await paste(p,'#text-b','编号,姓名\nX,甲');
+  await p.click('#compare');
+  assert(await p.isDisabled('#track-round'));
+  await p.click('#reset');
+}
+
 async function checkLimit(p) {
   const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
   for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
@@ -174,7 +240,12 @@ async function checkLimit(p) {
   await p.fill('#search','049999');
   assert.equal(await p.locator('#rows tr').count(),1);
   assert.match(await p.textContent('#rows'),/049999/);
-  console.log('50,000 + 50,000 rows: 49,500 equal pairs, 500 review pairs, 1,000 exported rows');
+  await p.click('#track-round');
+  await p.setInputFiles('#file-b',{name:'updated.csv',mimeType:'text/csv',buffer:csv('A')});
+  await p.click('#compare');
+  assert.match(await p.textContent('#round-state'),/新增匹配 500.*未变 49500/);
+  assert.equal((await changeDownload(p)).length,500);
+  console.log('50,000 + 50,000 rows: 49,500 equal pairs, 500 review pairs, 1,000 exported rows, then 500 matched changes');
 }
 
 (async () => {
@@ -189,6 +260,7 @@ async function checkLimit(p) {
       await checkInputs(p);
       await checkExport(p);
       await checkReview(p);
+      await checkRounds(p);
       if(width===1366&&process.env.ROSTER_STRESS==='1')await checkLimit(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');
