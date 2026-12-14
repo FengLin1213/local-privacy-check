@@ -9,6 +9,36 @@ const resultLabel=(k,g)=>k==='review'?reasons[g.reason]:categories[k];
 const notes={matched:'两边各有一条记录，匹配成功。',review:'两表的匹配键相同，但显示值不同或为空。请核对原始记录，导出时保留两行。',onlyLeft:'仅基准表有该键。用于报名对签到时，就是报名后未签到。',onlyRight:'仅核对表有该键。用于报名对签到时，就是签到表出现了未报名的编号。',duplicates:'同一匹配键在任一表出现多次。这些记录未自动配对，请人工核查。',missing:'所选匹配列为空或短行缺列。逐条保留，不与任何记录配对。'};
 const sample={a:'学号,姓名\n001,示例甲\n002,示例乙\n003,示例丙\n003,示例丙（复填）\n,未填写编号\n',b:'编号,签到人\n001,示例甲\n003,示例丙\n004,示例丁\n'};
 let results=null,tab='onlyLeft',page=0,timers={};
+let inputMode='empty';
+function setInputMode(mode){
+  inputMode=mode;
+  const locked=mode==='custom';
+  $('demo').disabled=$('demo-progress').disabled=locked;
+  $('demo-note').textContent=locked?'样例已暂停，避免覆盖正在使用的名单。':'样例全部虚构，不用准备文件。';
+  $('trial').hidden=mode!=='sample';
+}
+function explainTrial(){
+  if(inputMode!=='sample')return;
+  const completed=anchor&&movement&&movement.counts.gained===1&&$('text-b').value===sample.b+'002,示例乙\n';
+  $('trial-text').textContent=completed?'002 原来只在 A 表。补交后，完整 B 表也有了 002，所以新增匹配 1 个。'
+    :anchor&&!$('add-sample').hidden?'用「模拟 002 补交」查看前后变化，或替换完整 B 表重新核对。'
+    :anchor?'正在比较两轮核对状态。退出试用会清空两张表并结束对照。'
+    :'切换分类查看每条差异。退出试用后，两张表都会清空，方便导入自己的名单。';
+}
+function resetInputs(){
+  setInputMode('empty');
+  replaceBoth({a:'',b:''});status('两份名单已清空。');
+}
+function runTrial(withProgress){
+  if(inputMode==='custom')return;
+  // A restored browser form may have text before an input event is fired.
+  if(inputMode==='empty'&&($('text-a').value||$('text-b').value)){
+    setInputMode('custom');return;
+  }
+  setInputMode('sample');replaceBoth(sample);compare();
+  if(withProgress&&results){startRound();simulateSubmission();}
+}
+
 const add=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==null)x.textContent=text;if(parent)parent.append(x);return x;};
 function status(s,isError=false){$('status').textContent=s;$('status').classList.toggle('error',isError);}
 // Keep only row -> status and B column labels/indexes, never the old B records.
@@ -42,6 +72,7 @@ function endRound(){
   $('track-offer').hidden=false;
   $('track-round').textContent='将本轮设为对照';
   $('track-note').textContent='等收到补交后，替换完整 B 表即可查看变化。';
+  explainTrial();
 }
 function promptRound(){
   if(!anchor||movement)return;
@@ -64,8 +95,9 @@ function startRound(){
   promptRound();
   $('add-sample').hidden=!(sample.a===$('text-a').value&&sample.b===$('text-b').value&&
     $('key-a').value==='0'&&$('key-b').value==='0');
+  explainTrial();
   $('round-title').focus({preventScroll:true});
-  $('round').scrollIntoView({block:'start'});
+  $(inputMode==='sample'?'trial':'round').scrollIntoView({block:'start'});
 }
 function updateRound(){
   const current=RosterFollowup.snapshot(results);
@@ -132,12 +164,13 @@ $('replace-b').onclick=()=>{
   $('panel-b').scrollIntoView({block:'center'});
   $('text-b').focus({preventScroll:true});
 };
-$('add-sample').onclick=()=>{
+function simulateSubmission(){
   if(!anchor||$('text-a').value!==sample.a||$('text-b').value!==sample.b)return;
   beginInput('b',true);
   $('text-b').value=sample.b+'002,示例乙\n';
   parseSide('b');compare();
-};
+}
+$('add-sample').onclick=simulateSubmission;
 $('change-kind').onchange=()=>{changePage=0;renderChanges();};
 $('change-prev').onclick=()=>{changePage--;renderChanges();};
 $('change-next').onclick=()=>{changePage++;renderChanges();};
@@ -296,7 +329,8 @@ function compare(){
     setTab(differences.find(k=>results[k]?.length)||'matched');
     updateRound();
     $(anchor?'round-title':'result-heading').focus({preventScroll:true});
-    $(anchor?'round':'result').scrollIntoView({block:'start'});
+    explainTrial();
+    $(inputMode==='sample'?'trial':anchor?'round':'result').scrollIntoView({block:'start'});
     status('核对完成：A 表 '+a.records.length+' 条，B 表 '+b.records.length+' 条。');
   }catch(e){invalidate();status(e.message,true);}
 }
@@ -323,9 +357,11 @@ for(const side of ['a','b']){
   $('file-'+side).onchange=e=>{
     const element=e.currentTarget,file=element.files[0];
     element.value='';
+    if(file)setInputMode('custom');
     load(side,file);
   };
   $('text-'+side).oninput=()=>{
+    setInputMode('custom');
     const needsReview=!!results||$('status').textContent==='名单已修改，请重新对账。';
     beginInput(side,true);
     $('note-'+side).textContent='正在检查文本…';
@@ -360,5 +396,13 @@ function replaceBoth(text){
     parseSide(side);
   }
 }
-$('demo').onclick=()=>{replaceBoth(sample);compare();};
-$('reset').onclick=()=>{replaceBoth({a:'',b:''});status('两份名单已清空。');};
+$('demo').onclick=()=>runTrial(false);
+$('demo-progress').onclick=()=>runTrial(true);
+$('reset').onclick=resetInputs;
+$('end-trial').onclick=()=>{
+  if(inputMode!=='sample')return;
+  resetInputs();
+  $('panel-a').scrollIntoView({block:'center'});
+  $('file-a').focus({preventScroll:true});
+};
+if($('text-a').value||$('text-b').value)setInputMode('custom');

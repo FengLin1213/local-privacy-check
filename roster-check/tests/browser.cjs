@@ -37,7 +37,7 @@ async function checkInputs(p) {
     const read = File.prototype.arrayBuffer;
     File.prototype.arrayBuffer = function () {
       if(this.name !== 'slow.csv') return read.call(this);
-      return new Promise(resolve => { window.finishRead = () => resolve(read.call(this)); });
+      return new Promise(resolve => { window.finishRead = async () => resolve(await read.call(this)); });
     };
   });
   const slow = {name:'slow.csv', mimeType:'text/csv', buffer:Buffer.from('学号\nOLD')};
@@ -224,6 +224,36 @@ async function checkRounds(p) {
   await p.click('#reset');
 }
 
+async function checkTrials(p) {
+  await p.click('#demo-progress');
+  assert(await p.isVisible('#trial'));
+  assert.match(await p.textContent('#trial-text'),/002.*新增匹配 1 个/);
+  assert.deepEqual(await changeDownload(p),[['新增匹配','002','3','仅 A 表','已匹配']]);
+  await p.click('#end-trial');
+  assert.equal(await p.inputValue('#text-a'),'');
+  assert.equal(await p.inputValue('#text-b'),'');
+  assert(await p.isHidden('#trial') && await p.isHidden('#round') && await p.isHidden('#result'));
+  assert(await p.isDisabled('#export-changes') && await p.isDisabled('#compare'));
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'file-a');
+  await p.click('#demo');
+  await paste(p,'#text-b','编号,姓名\nX,样本');
+  assert(await p.isDisabled('#demo') && await p.isDisabled('#demo-progress') && await p.isHidden('#trial'));
+  await p.click('#compare');
+  await p.click('#track-round');
+  assert(await p.isVisible('#round'));
+  assert.equal(await p.inputValue('#text-b'),'编号,姓名\nX,样本');
+  await p.click('#reset');
+  assert(await p.isEnabled('#demo') && await p.isEnabled('#demo-progress'));
+  // checkInputs installed a controllable slow file. No interval may remain for trial buttons.
+  await p.setInputFiles('#file-a',{name:'slow.csv',mimeType:'text/csv',buffer:Buffer.from('编号\nPENDING')});
+  assert(await p.isDisabled('#demo') && await p.isDisabled('#demo-progress'));
+  await p.evaluate(()=>window.finishRead());
+  assert.equal(await p.inputValue('#text-a'),'编号\nPENDING');
+  assert(await p.isDisabled('#demo') && await p.isDisabled('#demo-progress'));
+  await p.click('#reset');
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+}
+
 async function checkLimit(p) {
   const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
   for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
@@ -261,6 +291,7 @@ async function checkLimit(p) {
       await checkExport(p);
       await checkReview(p);
       await checkRounds(p);
+      await checkTrials(p);
       if(width===1366&&process.env.ROSTER_STRESS==='1')await checkLimit(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');
