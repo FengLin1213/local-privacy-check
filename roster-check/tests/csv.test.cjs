@@ -13,3 +13,13 @@ test('dates reject impossibilities',()=>{a.equal(kind('2024-02-29'),'date');a.eq
 test('header-only is safe; empty input rejects',()=>{a.equal(inspect('a,b').records,0);a.throws(()=>inspect('\n   \r\n'),/没有读到数据/);});
 test('record limit enforced',()=>a.throws(()=>inspect('v\n'+'0\n'.repeat(50001)),/5 万/));
 test('numeric inference preserves IDs and rejects infinity',()=>{a.equal(kind('00042'),'text');a.equal(kind('1e999'),'text');a.equal(kind('-3.2e5'),'number');});
+const {field}=require('../csv.js');
+test('export preserves text and escapes separators, line breaks and double quotes',()=>{
+  const raw=['001','甲,乙','line 1\nline 2','a"b','A+B'];
+  a.deepEqual(parse(raw.map(field).join(',')),[raw]);
+});
+test('spreadsheet formula-like prefixes are neutralized including space and invisible characters',()=>{
+  for(const s of ['=1+1',' @test','-1','+2','\ttab','\nline','\rline','\u200b=1','\uFEFF＠name','  ＝3']){
+    a.equal(parse(field(s))[0][0],"'"+s);
+  }
+});

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
 <link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.0.1</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.1.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><button id="demo">载入样例 <span aria-hidden="true">↗</span></button></section>
 <section aria-label="导入两份名单" class="inputs">
 <div class="panel" id="panel-a"><div class="panel-head"><span class="slot">A</span><h2>基准表 <small>例如报名表</small></h2></div><label class="picker">选择 CSV 或 TSV<input id="file-a" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"></label><label class="small-label" for="text-a">或粘贴含表头的表格</label><textarea id="text-a" rows="4" spellcheck="false" placeholder="学号,姓名&#10;001,示例甲"></textarea><div class="options"><label>匹配列 <select id="key-a" disabled></select></label><label>显示列 <select id="name-a" disabled></select></label></div><p id="note-a" class="note" aria-live="polite"></p></div>
@@ -9,8 +9,13 @@
 </section>
 <div class="actions"><button id="compare" class="primary" disabled>开始对账 <span aria-hidden="true">→</span></button><button id="reset">清空两表</button><p id="status" role="status" aria-live="polite"></p></div>
 <section id="result" class="panel results" hidden aria-labelledby="result-heading">
-<div class="results-head"><div><p class="eyebrow">RECONCILIATION</p><h2 id="result-heading">对账结果</h2></div><button id="export" disabled>导出全部差异 CSV</button></div>
+<div class="results-head"><div><p class="eyebrow">RECONCILIATION</p><h2 id="result-heading" tabindex="-1">对账结果</h2><p id="summary" class="note"></p></div><button id="export" disabled>导出全部差异 CSV</button></div>
 <div class="filters" id="filters" role="group" aria-label="按结果筛选"></div>
+<div class="tools">
+  <label for="search">在本类中查找</label>
+  <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="匹配键或显示值" aria-controls="rows">
+  <button id="export-current" disabled>导出本类 CSV</button>
+</div>
 <p id="detail" class="note" aria-live="polite"></p>
 <div class="scroll" role="region" tabindex="0" aria-label="对账明细"><table><thead><tr><th scope="col">匹配键</th><th scope="col">A 表 · 显示值／行号</th><th scope="col">B 表 · 显示值／行号</th><th scope="col">结果</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section>

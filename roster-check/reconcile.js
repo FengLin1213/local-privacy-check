@@ -45,5 +45,19 @@
     return result;
   }
 
-  return { compare };
+  // A group is indivisible: a hit in either table keeps all records sharing that key.
+  // Search only the selected display fields; do not leak hits from unrelated columns.
+  function filterGroups(groups, query, leftDisplay, rightDisplay) {
+    const text = query.trim();
+    if (!text) return groups;
+    const hit = (entries, index) => index >= 0 &&
+      entries.some(e => String(e.values[index] ?? '').includes(text));
+    return groups.filter(g => g.key.includes(text) || hit(g.left, leftDisplay) || hit(g.right, rightDisplay));
+  }
+
+  function rowCount(groups) {
+    return groups.reduce((n, g) => n + g.left.length + g.right.length, 0);
+  }
+
+  return { compare, filterGroups, rowCount };
 });

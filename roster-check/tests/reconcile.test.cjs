@@ -63,3 +63,23 @@ test('browser global works without CommonJS', () => {
   vm.runInNewContext(fs.readFileSync(require.resolve('../reconcile.js'), 'utf8'), context);
   assert.equal(context.RosterCheck.compare([['K']], [['K']], 0, 0).matched[0].key, 'K');
 });
+
+const { filterGroups, rowCount } = require('../reconcile.js');
+test('search keeps complete duplicate group for either display column, never other columns', () => {
+  const rows = Array.from({length:6}, (_, i) => ['00A','name' + i,'hidden']);
+  const r = compare(rows,[['00A','counterpart']],0,0);
+  for (const q of ['00A',' name5 ','counterpart']) {
+    const groups = filterGroups(r.duplicates,q,1,1);
+    assert.equal(groups.length,1);
+    assert.equal(rowCount(groups),7);
+  }
+  for (const q of ['00a','hidden','. *']) assert.deepEqual(filterGroups(r.duplicates,q,1,1),[]);
+  assert.deepEqual(filterGroups(r.duplicates,'name',-1,-1),[]);
+  assert.equal(rowCount(filterGroups(r.duplicates,'',-1,-1)),7);
+});
+test('search handles short rows and counts missing records separately', () => {
+  const r = compare([['','无编号'],[]],[['','无编号']],0,0);
+  assert.equal(rowCount(r.missing),3);
+  assert.equal(rowCount(filterGroups(r.missing,'无编号',1,1)),2);
+  assert.equal(rowCount(filterGroups(r.missing,'无编号',1,-1)),1);
+});

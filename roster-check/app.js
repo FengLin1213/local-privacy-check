@@ -2,13 +2,16 @@
 const $=id=>document.getElementById(id);
 const states={a:{},b:{}},max=5*1024*1024,encoder=new TextEncoder();
 const categories={matched:'已匹配',onlyLeft:'仅 A 表',onlyRight:'仅 B 表',duplicates:'重复键',missing:'空匹配键'};
+const differences=['onlyLeft','onlyRight','duplicates','missing'];
 const notes={matched:'两边各有一条记录，匹配成功。',onlyLeft:'仅基准表有该键。用于报名对签到时，就是报名后未签到。',onlyRight:'仅核对表有该键。用于报名对签到时，就是签到表出现了未报名的编号。',duplicates:'同一匹配键在任一表出现多次。这些记录未自动配对，请人工核查。',missing:'所选匹配列为空或短行缺列。逐条保留，不与任何记录配对。'};
 const sample={a:'学号,姓名\n001,示例甲\n002,示例乙\n003,示例丙\n003,示例丙（复填）\n,未填写编号\n',b:'编号,签到人\n001,示例甲\n003,示例丙\n004,示例丁\n'};
 let results=null,tab='onlyLeft',page=0,timers={};
 const add=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==null)x.textContent=text;if(parent)parent.append(x);return x;};
 function status(s,isError=false){$('status').textContent=s;$('status').classList.toggle('error',isError);}
 function invalidate(){
-  results=null;$('result').hidden=true;$('export').disabled=true;
+  results=null;$('result').hidden=true;
+  $('export').disabled=$('export-current').disabled=true;
+  $('search').value='';
   ['filters','rows'].forEach(x=>$(x).replaceChildren());
   updateReady();
 }
@@ -76,22 +79,47 @@ async function load(side,file){
     note.textContent=e.message+($('text-'+side).value?' 上次的文本仍在，未用于对账。请编辑文本或重新选文件。':'');
   }
 }
-function setTab(k){tab=k;page=0;render();}
+function setTab(k){
+  tab=k;page=0;$('search').value='';
+  render();
+}
 const perPage=40;
 const value=(cells,i)=>i<0?'':cells[i]??'';
+function visibleGroups(){
+  return RosterCheck.filterGroups(results[tab],$('search').value,+$('name-a').value,+$('name-b').value);
+}
+function showEntries(row,entries,side){
+  const index=+$('name-'+side).value;
+  const label=e=>(value(e.values,index)||'—')+'（第 '+e.row+' 行）';
+  const cell=add('td',entries.slice(0,5).map(label).join('、')||'—',row);
+  if(entries.length<=5)return;
+  const details=add('details',null,cell);
+  add('summary','其余 '+(entries.length-5)+' 条',details);
+  details.ontoggle=()=>{
+    if(details.open&&!details.querySelector('div'))add('div',entries.slice(5).map(label).join('\n'),details);
+  };
+}
 function render(){
   if(!results)return;
   for(const btn of $('filters').children)btn.setAttribute('aria-pressed',String(btn.dataset.category===tab));
-  const list=results[tab],pages=Math.max(1,Math.ceil(list.length/perPage));
-  $('detail').textContent=notes[tab]+' 共 '+list.length+' 项。';
+  const list=visibleGroups(),pages=Math.max(1,Math.ceil(list.length/perPage));
+  page=Math.min(page,pages-1);
+  const count=RosterCheck.rowCount(list),filtered=!!$('search').value.trim();
+  const current=$('export-current');
+  current.hidden=tab==='matched';
+  current.disabled=!count||current.hidden;
+  current.textContent='导出'+(filtered?'筛选结果':categories[tab])+'（'+count+' 行）';
+  const unit=tab==='duplicates'?'组':tab==='matched'?'对':'条';
+  const scope=filtered?'筛出 '+list.length+' / '+results[tab].length:'共 '+list.length;
+  $('detail').textContent=scope+' '+unit+'。'+notes[tab]+(tab==='duplicates'?' 按整组导出。':'');
+  document.querySelector('.scroll').scrollTop=0;
   $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page===0;$('next').disabled=page+1>=pages;
   const b=$('rows');b.replaceChildren();
-  const show=(entries,s)=>entries.length?entries.slice(0,5).map(e=>(value(e.values,+$('name-'+s).value)||'—')+'（第 '+e.row+' 行）').join('、')+(entries.length>5?' 等 '+entries.length+' 条':''):'—';
   for(const g of list.slice(page*perPage,(page+1)*perPage)){
     const row=add('tr',null,b);
-    add('td',g.key||'（空）',row);add('td',show(g.left,'a'),row);add('td',show(g.right,'b'),row);add('td',categories[tab],row);
+    add('td',g.key||'（空）',row);showEntries(row,g.left,'a');showEntries(row,g.right,'b');add('td',categories[tab],row);
   }
-  if(!list.length)add('td','这类没有记录。',add('tr',null,b)).colSpan=4;
+  if(!list.length)add('td',filtered?'本类中无匹配项。请清空搜索或切换分类。':'这类没有记录。',add('tr',null,b)).colSpan=4;
 }
 function compare(){
   try{
@@ -102,29 +130,31 @@ function compare(){
     for(const [k,name] of Object.entries(categories)){
       const button=add('button',name,f);button.type='button';button.dataset.category=k;add('b',String(results[k].length),button);button.onclick=()=>setTab(k);
     }
-    $('result').hidden=false;$('export').disabled=false;
-    setTab(['onlyLeft','onlyRight','duplicates','missing','matched'].find(k=>results[k].length)||'matched');
+    const rows=differences.reduce((n,k)=>n+RosterCheck.rowCount(results[k]),0);
+    $('summary').textContent='已匹配 '+results.matched.length+' 对，差异涉及 '+rows+' 行。';
+    $('result').hidden=false;
+    $('export').disabled=!rows;
+    $('export').textContent='导出全部差异 CSV（'+rows+' 行）';
+    setTab(differences.find(k=>results[k].length)||'matched');
+    $('result-heading').focus({preventScroll:true});
+    $('result').scrollIntoView({block:'start'});
     status('核对完成：A 表 '+a.records.length+' 条，B 表 '+b.records.length+' 条。');
   }catch(e){invalidate();status(e.message,true);}
 }
-function field(x){
-  let s=String(x??'');
-  // Preserve the rest of the value while preventing common spreadsheet formula prefixes.
-  if(/^[\s\uFEFF]*[=+\-@]/u.test(s)||/^[\t\r\n]/u.test(s))s="'"+s;
-  return '"'+s.replaceAll('"','""')+'"';
-}
-function exportCSV(){
-  if(!results)return;
+function exportCSV(currentOnly){
+  if(!results||(currentOnly&&!differences.includes(tab)))return;
+  const field=CSVCheck.field;
   const lines=[['结果','匹配键','来源表','记录行','显示值'].map(field).join(',')];
-  for(const k of ['onlyLeft','onlyRight','duplicates','missing']){
-    for(const r of results[k]){
+  for(const k of currentOnly?[tab]:differences){
+    for(const r of currentOnly?visibleGroups():results[k]){
       for(const [side,entries] of [['a',r.left],['b',r.right]]){
         for(const e of entries) lines.push([categories[k],r.key,side.toUpperCase(),e.row,value(e.values,+$('name-'+side).value)].map(field).join(','));
       }
     }
   }
+  if(lines.length===1)return;
   const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
-  const a=add('a',null,document.body);a.href=url;a.download='名单对账_差异.csv';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const a=add('a',null,document.body);a.href=url;a.download=currentOnly?'名单对账_'+categories[tab]+'.csv':'名单对账_差异.csv';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 for(const side of ['a','b']){
   $('file-'+side).onchange=e=>{
@@ -140,10 +170,13 @@ for(const side of ['a','b']){
     timers[side]=setTimeout(()=>parseSide(side),180);
   };
   $('key-'+side).onchange=()=>{invalidate();status('匹配列已更换，请重新对账。');};
-  $('name-'+side).onchange=()=>render();
+  $('name-'+side).onchange=()=>{page=0;render();};
   parseSide(side);
 }
-$('compare').onclick=compare;$('export').onclick=exportCSV;
+$('compare').onclick=compare;
+$('export').onclick=()=>exportCSV(false);
+$('export-current').onclick=()=>exportCSV(true);
+$('search').oninput=()=>{page=0;render();};
 $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 function replaceBoth(text){
   for(const side of ['a','b']){

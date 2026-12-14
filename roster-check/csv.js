@@ -92,5 +92,11 @@
     }
     return {records:data.length,width,expected,missing,duplicates,ragged,duplicateHeaders,delimiter,columns:cols,preview:data.slice(0,12)};
   }
-  return {parse,detect,kind,inspect};
+  function field(x){
+    let s=String(x??'');
+    // Escape before quoting, including whitespace/control characters preceding a formula.
+    if(/^[\s\p{Cc}\p{Cf}]*[=+\-@＝＋－＠]/u.test(s)||/^[\t\r\n]/u.test(s))s="'"+s;
+    return '"'+s.replaceAll('"','""')+'"';
+  }
+  return {parse,detect,kind,inspect,field};
 });
