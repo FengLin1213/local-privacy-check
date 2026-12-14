@@ -48,7 +48,9 @@
     for(const person of people){
       person.kind=classify(person);counts[person.kind]++;
     }
-    return {people,counts,aIssues,files,warnings,problems:files.filter(f=>f.issues.length)};
+    // No recognized evidence is not evidence that everyone failed to submit.
+    const canAssess=people.some(p=>p.pdf>0||p.word>0);
+    return {people,counts,aIssues,files,warnings,canAssess,problems:files.filter(f=>f.issues.length)};
   }
   return {inspect};
 });

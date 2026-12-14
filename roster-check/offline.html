@@ -141,6 +141,16 @@ details div{white-space:pre-wrap}
   #pair-rows small{display:inline;margin-left:8px}
   #pair-close{width:100%}
 }
+
+#pair-try{margin:6px 0;color:var(--blue);font-weight:600}
+#pair-stop{margin:8px 0;font-size:.88rem;font-weight:650}
+#pair-guide{width:min(94vw,620px);max-height:92vh;padding:clamp(16px,3vw,28px);color:var(--navy);background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 60px #10264b33}
+#pair-guide::backdrop{background:#10244066}
+#pair-guide p:not(.eyebrow,.note){font-size:.87rem}
+#guide-rows{list-style:none;padding:0;font-size:.84rem}
+#guide-rows li{display:flex;justify-content:space-between;gap:5px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;overflow-wrap:anywhere}
+#guide-rows b{color:var(--blue)}
+#guide-note{background:#edf3ff;padding:10px;border-radius:7px}
 </style><!--
 MIT License
 
@@ -166,7 +176,7 @@ SOFTWARE.
 
 -->
 </head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.5.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.5.1</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -186,6 +196,7 @@ SOFTWARE.
   <div id="pair-intro" hidden>
     <p>用 A 表唯一数字编号核查完整一批文件。每个编号应有一个 .pdf 和一个 .doc 或 .docx。两份 Word 也算同类多份。</p>
     <p>只看文件名的最后一个后缀，不打开内容，无法证明文件真实有效。此模式不使用或修改 B 表，不导出催收名单。</p>
+    <button id="pair-try" aria-haspopup="dialog">用虚构文件名试跑</button>
     <p id="pair-block" class="error" role="status"></p>
   </div>
   <p class="note" id="list-intro">只读取文件名，不打开文件内容。请选完整的一批材料。确认前不会改动 B 表，现有结果仍对应原表。</p>
@@ -206,6 +217,7 @@ SOFTWARE.
   <section id="pair-preview" hidden aria-label="PDF 和 Word 文件名核查">
     <h3>3. 核查结果 · 仅按文件名</h3>
     <p id="pair-total"></p>
+    <p id="pair-stop" class="error" role="alert" hidden></p>
     <p id="pair-warning" role="status"></p>
     <div class="filters with-review" id="pair-counts" role="group" aria-label="按文件组合筛选"></div>
     <div class="pair-tools">
@@ -284,7 +296,19 @@ SOFTWARE.
 <p id="detail" class="note" aria-live="polite"></p>
 <div class="scroll" role="region" tabindex="0" aria-label="对账明细"><table><thead><tr><th scope="col">匹配键</th><th scope="col">A 表 · 显示值／行号</th><th scope="col">B 表 · 显示值／行号</th><th scope="col">结果</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section>
-<footer>支持 UTF-8 与 GB18030 文件 · 单表最多 5 万条 / 5 MiB · 保留学号前导零 · 原表不修改</footer></main><script>/* 名单对账: dependency-free CSV parsing and profiling. */
+<footer>支持 UTF-8 与 GB18030 文件 · 单表最多 5 万条 / 5 MiB · 保留学号前导零 · 原表不修改</footer></main>
+<dialog id="pair-guide" aria-labelledby="guide-heading">
+  <p class="eyebrow">独立练习 · 虚构文件名</p>
+  <h2 id="guide-heading">同一编号，怎样才算两种各一？</h2>
+  <p>这里用「编号_说明.扩展名」。如果文件叫 001.pdf，请选「编号.扩展名」。只看后缀，不能验证内容。</p>
+  <ol id="guide-rows"></ol>
+  <p id="guide-note" role="status"></p>
+  <p class="note">实际处理时先核实归属，再给文件副本改名，重选完整一批。练习不接触原件或当前名单。</p>
+  <div class="material-actions">
+    <button id="guide-fix" class="primary">模拟修正并重选</button>
+    <button id="guide-close">关闭练习</button>
+  </div>
+</dialog><script>/* 名单对账: dependency-free CSV parsing and profiling. */
 (function(root,factory){
   const api=factory();
   if(typeof module==='object' && module.exports) module.exports=api;
@@ -628,7 +652,9 @@ SOFTWARE.
     for(const person of people){
       person.kind=classify(person);counts[person.kind]++;
     }
-    return {people,counts,aIssues,files,warnings,problems:files.filter(f=>f.issues.length)};
+    // No recognized evidence is not evidence that everyone failed to submit.
+    const canAssess=people.some(p=>p.pdf>0||p.word>0);
+    return {people,counts,aIssues,files,warnings,canAssess,problems:files.filter(f=>f.issues.length)};
   }
   return {inspect};
 });
@@ -815,6 +841,31 @@ $('export-changes').onclick=exportChanges;
 let pairPreview=null,pairPage=0;
 const pairKinds={none:'两种都未见',pdfOnly:'仅见 PDF',wordOnly:'仅见 Word',both:'两种各一',multiple:'同类多份',unknown:'其他类型待核'};
 const pairReasons={ambiguous:'编号歧义',invalid:'无有效编号',unknown:'未知后缀',outside:'名单外',duplicateA:'A 表重号'};
+// The tutorial runs the same parser with fixed strings. It has no access to
+// the current selection, A/B tables, export methods or real files.
+function paintGuide(repaired){
+  const groups=[
+    ['001_报告.pdf','001_报告.docx'],
+    [repaired?'002_修订.pdf':'002_第2版.pdf','002_报告.doc'],
+    ['003_原稿.docx','003_修改.doc']
+  ];
+  const parsed=RosterNames.analyze(groups.flat(),'prefix');
+  const report=RosterPairs.inspect([['001'],['002'],['003']],0,parsed.rows);
+  const list=$('guide-rows');list.replaceChildren();
+  report.people.forEach((person,i)=>{
+    const li=add('li',null,list);
+    add('code',groups[i].join('、'),li);
+    add('b',pairKinds[person.kind],li);
+  });
+  $('guide-note').textContent=repaired?
+    '002 的副本改为 002_修订.pdf 后，只剩一段数字，现已识别出一份 PDF 和一份 Word。003 的两份都是 Word，仍需核查。':
+    '002_第2版.pdf 有两段数字，不能确定编号，因此只计入 002 的 Word。试试把虚构副本改成 002_修订.pdf。';
+  $('guide-fix').textContent=repaired?'恢复原例子':'模拟修正并重选';
+  $('guide-fix').onclick=()=>paintGuide(!repaired);
+}
+$('pair-try').onclick=()=>{paintGuide(false);$('pair-guide').showModal();};
+$('guide-close').onclick=()=>$('pair-guide').close();
+
 function pairMode(){return $('mode-pairs').checked;}
 function pairBlock(){
   const a=states.a.table;
@@ -879,6 +930,9 @@ function previewPairs(names){
   const {people,aIssues,problems,files,warnings:w,counts}=report;
   $('materials-error').textContent='';
   $('pair-preview').hidden=false;
+  $('pair-stop').hidden=report.canAssess;
+  $('pair-stop').textContent=report.canAssess?'':'没有 PDF 或 Word 能对应 A 表的唯一编号，暂不列缺件名单。请检查文件名规则、后缀及 A 表编号，切换规则可立即重算。';
+  $('pair-counts').hidden=!report.canAssess;
   $('pair-total').textContent='核查 A 表 '+people.length+' 个唯一数字编号 · 选中 '+files.length+' 个文件。'+
     (counts.multiple?'同类多份请核查版本，不自动选取最新文件。':'');
   $('pair-warning').textContent=problems.length||aIssues.length?
@@ -887,17 +941,17 @@ function previewPairs(names){
   const picker=$('pair-view'),summary=$('pair-counts');
   picker.replaceChildren();summary.replaceChildren();
   const option=(name,key,n)=>{add('option',name+'（'+n+'）',picker).value=key;};
-  option('全部编号','people',people.length);
+  if(report.canAssess)option('全部编号','people',people.length);
   option('问题文件','problems',problems.length);
   option('全部文件','files',files.length);
   option('A 表异常行','aIssues',aIssues.length);
-  for(const [kind,label] of Object.entries(pairKinds)){
+  if(report.canAssess)for(const [kind,label] of Object.entries(pairKinds)){
     const button=add('button',label,summary);button.dataset.kind=kind;
     add('b',String(counts[kind]),button);
     button.onclick=()=>pairView(kind);
     option(label,kind,counts[kind]);
   }
-  pairView('people');
+  pairView(report.canAssess?'people':'problems');
 }
 $('pair-view').onchange=()=>pairView($('pair-view').value);
 $('pair-search').oninput=()=>{pairPage=0;drawPairs();};
@@ -1023,7 +1077,7 @@ $('materials-apply').onclick=()=>{
   $('material-note').hidden=false;
   $('material-note').classList.toggle('error',!!skipped);
   $('material-note').textContent='由文件名生成 '+accepted+' 行，重复编号 '+duplicateIds+' 组。'+
-    (skipped?skipped+' 个文件未计入。请人工核对并补齐 B 表后再催收。':'没有写入文件名或文件内容。');
+    (skipped?skipped+' 个文件未计入。请核对后重选完整材料或导入完整 B 表 CSV，再使用催收清单。':'没有写入文件名或文件内容。');
   $('materials').open=false;
   status('B 表已更新。请确认匹配列后重新对账。');
   $('panel-b').scrollIntoView({block:'center'});
@@ -1038,10 +1092,19 @@ function invalidate(){
   ['filters','rows'].forEach(x=>$(x).replaceChildren());
   updateReady();
 }
+function clearMaterialNotice(){
+  materialStats=null;
+  $('material-note').hidden=true;$('material-note').textContent='';
+}
 function beginInput(side,keepSelection=false){
   if(side==='a'){endRound();forgetPairs();}
   else{
-    discardPreview();materialStats=null;$('material-note').hidden=true;$('material-note').textContent='';
+    discardPreview();
+    // A pasted edit (even just a trailing newline) or a failed replacement
+    // cannot prove that unrecognized materials have been accounted for.
+    if(materialStats?.skipped){
+      $('material-note').textContent='上批材料有 '+materialStats.skipped+' 个文件未计入。仅修改文本不会解除催收限制；请核对后重选完整材料，或导入完整的 B 表 CSV。';
+    }else clearMaterialNotice();
   }
   const s=states[side];s.reading=false;
   clearTimeout(timers[side]);
@@ -1117,6 +1180,10 @@ async function load(side,file){
       try{t=new TextDecoder('gb18030',{fatal:true}).decode(bytes);encoding='GB18030';}catch{throw Error('无法识别文本编码，请从 Excel 另存为 CSV UTF-8。');}
     }
     s.encoding=encoding;$('text-'+side).value=t;parseSide(side);
+    if(side==='b'&&s.table){
+      const index=+$('key-b').value;
+      if(s.table.records.some(row=>row[index]?.trim()))clearMaterialNotice();
+    }
   }catch(e){
     if(s.token!==token)return;
     note.classList.add('error');
@@ -1203,7 +1270,7 @@ function reminderState(){
   if(pairMode()||!results||tab!=='onlyLeft'||!results.onlyLeft.length)return null;
   const header=states.a.table.head[+$('key-a').value];
   const count=results.onlyLeft.length;
-  if(materialStats?.skipped)return {issue:'有文件名未识别或存在歧义。请先人工核对并补齐 B 表，再重新对账。'};
+  if(materialStats?.skipped)return {issue:'有文件名未识别或存在歧义。请核对后重选完整材料，或导入完整 B 表 CSV。仅修改文本不会解除限制。'};
   if(!CSVCheck.isIdHeader(header))return {issue:'为避免导出姓名或联系方式，请先用学号、工号、编号等编号列匹配。'};
   if($('search').value.trim())return {issue:'请先清空搜索。催收清单只导出完整的「仅 A 表」，不能按显示值筛选。'};
   return {header,count};
@@ -1287,6 +1354,7 @@ $('export-current').onclick=()=>exportCSV(true);
 $('search').oninput=()=>{page=0;render();};
 $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 function replaceBoth(text){
+  clearMaterialNotice();
   reviewOption.checked=false;$('mode-list').checked=true;$('materials').open=false;
   for(const side of ['a','b']){
     beginInput(side);

@@ -318,6 +318,36 @@ async function chooseMaterials(p,names){
     name,mimeType:'application/octet-stream',buffer:Buffer.from('file-body-must-not-be-read')
   })));
 }
+async function checkReliability(p) {
+  await p.click('#reset');
+  await paste(p,'#text-a','学号,姓名\n001,甲\n002,乙');
+  await p.click('#materials summary');
+  await p.selectOption('#materials-rule','prefix');
+  await chooseMaterials(p,['001_报告.pdf','002_第2版.pdf']);
+  await p.check('#materials-verified');await p.click('#materials-apply');
+  const assertLocked=async ()=>{
+    await p.click('#compare');
+    await p.click('#reminder summary');
+    assert(await p.isDisabled('#export-reminder'));
+    assert.match(await p.textContent('#reminder-note'),/仅修改文本不会解除限制/);
+  };
+  await assertLocked();
+  await paste(p,'#text-b','编号\n001\n');
+  await assertLocked();
+  await p.setInputFiles('#file-b',{name:'bad.xlsx',mimeType:'application/octet-stream',buffer:Buffer.from('x')});
+  assert(await p.isDisabled('#compare'));
+  await paste(p,'#text-b','编号\n001');
+  await assertLocked();
+  await p.setInputFiles('#file-b',{name:'empty.csv',mimeType:'text/csv',buffer:Buffer.from('编号\n')});
+  await assertLocked();
+  await p.setInputFiles('#file-b',{name:'complete.csv',mimeType:'text/csv',buffer:Buffer.from('编号\n001')});
+  await p.click('#compare');await p.click('#reminder summary');
+  await p.check('#reminder-confirm');
+  await expectDownloadBytes(p,'#export-reminder',['"编号","类别"','"002","仅 A 表"'],'名单对账_催收编号.csv');
+  assert(await p.isHidden('#material-note'));
+  await p.click('#reset');
+}
+
 async function checkMaterials(p) {
   await p.click('#reset');
   await paste(p,'#text-a','学号,姓名\n001,甲\n002,乙\n003,丙\n004,丁');
@@ -478,6 +508,26 @@ async function checkPairs(p) {
   assert.equal(await p.inputValue('#text-b'),b);
   await p.selectOption('#materials-rule','plain');
   assert.match(await p.textContent('#pair-warning'),/无有效编号/);
+  assert(await p.isHidden('#pair-counts'));
+  assert.equal(await p.inputValue('#pair-view'),'problems');
+  assert.match(await p.textContent('#pair-stop'),/暂不列缺件名单/);
+  assert.doesNotMatch(await p.textContent('#pair-rows'),/两种都未见/);
+  const before=await p.textContent('#pair-rows');
+  const reads=await p.evaluate(()=>window.materialAudit.names);
+  await p.click('#pair-try');
+  assert(await p.isVisible('#pair-guide'));
+  assert.deepEqual(await p.locator('#guide-rows b').allTextContents(),['两种各一','仅见 Word','同类多份']);
+  assert.match(await p.textContent('#guide-note'),/两段数字/);
+  await p.click('#guide-fix');
+  assert.deepEqual(await p.locator('#guide-rows b').allTextContents(),['两种各一','两种各一','同类多份']);
+  assert(await p.locator('#pair-guide').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await p.click('#guide-close');
+  assert.equal(await p.textContent('#pair-rows'),before);
+  assert.equal(await p.inputValue('#text-a'),a);assert.equal(await p.inputValue('#text-b'),b);
+  assert.equal(await p.evaluate(()=>window.materialAudit.names),reads);
+  await p.selectOption('#materials-rule','prefix');
+  assert(await p.isVisible('#pair-counts') && await p.isHidden('#pair-stop'));
+  assert.deepEqual(await p.locator('#pair-counts b').allTextContents(),['1','1','1','1','1','1']);
   await p.click('#pair-close');
   assert.equal(await p.textContent('#pair-rows'),'');
   assert(await p.isVisible('#result') && await p.isDisabled('#export-reminder'));
@@ -487,6 +537,12 @@ async function checkPairs(p) {
   await p.click('#materials summary');await p.check('#mode-pairs');
   await p.selectOption('#materials-rule','plain');
   assert(await p.isDisabled('#materials-files'));
+  await p.click('#pair-try');
+  assert.deepEqual(await p.locator('#guide-rows b').allTextContents(),['两种各一','仅见 Word','同类多份']);
+  await p.keyboard.press('Escape');
+  assert(await p.isHidden('#pair-guide'));
+  assert.equal(await p.inputValue('#text-a'),'');
+  assert.equal(await p.inputValue('#text-b'),'');
   const ids=Array.from({length:22},(_,i)=>String(i).padStart(3,'0'));
   await paste(p,'#text-a',['编号,姓名',...ids.map(id=>id+',合成')].join('\n'));
   await p.waitForSelector('#materials-files:enabled',{state:'attached'});
@@ -556,6 +612,7 @@ async function checkLimit(p) {
       await checkTrials(p);
       await checkReminder(p);
       if(width===1366&&process.env.ROSTER_STRESS==='1')await checkLimit(p);
+      await checkReliability(p);
       await checkMaterials(p);
       await checkPairs(p);
       assert.deepEqual(errors,[]);

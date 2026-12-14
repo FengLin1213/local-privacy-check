@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
 <link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="filenames.js"></script><script defer src="pairs.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.5.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.5.1</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -21,6 +21,7 @@
   <div id="pair-intro" hidden>
     <p>用 A 表唯一数字编号核查完整一批文件。每个编号应有一个 .pdf 和一个 .doc 或 .docx。两份 Word 也算同类多份。</p>
     <p>只看文件名的最后一个后缀，不打开内容，无法证明文件真实有效。此模式不使用或修改 B 表，不导出催收名单。</p>
+    <button id="pair-try" aria-haspopup="dialog">用虚构文件名试跑</button>
     <p id="pair-block" class="error" role="status"></p>
   </div>
   <p class="note" id="list-intro">只读取文件名，不打开文件内容。请选完整的一批材料。确认前不会改动 B 表，现有结果仍对应原表。</p>
@@ -41,6 +42,7 @@
   <section id="pair-preview" hidden aria-label="PDF 和 Word 文件名核查">
     <h3>3. 核查结果 · 仅按文件名</h3>
     <p id="pair-total"></p>
+    <p id="pair-stop" class="error" role="alert" hidden></p>
     <p id="pair-warning" role="status"></p>
     <div class="filters with-review" id="pair-counts" role="group" aria-label="按文件组合筛选"></div>
     <div class="pair-tools">
@@ -119,4 +121,16 @@
 <p id="detail" class="note" aria-live="polite"></p>
 <div class="scroll" role="region" tabindex="0" aria-label="对账明细"><table><thead><tr><th scope="col">匹配键</th><th scope="col">A 表 · 显示值／行号</th><th scope="col">B 表 · 显示值／行号</th><th scope="col">结果</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></section>
-<footer>支持 UTF-8 与 GB18030 文件 · 单表最多 5 万条 / 5 MiB · 保留学号前导零 · 原表不修改</footer></main></body></html>
+<footer>支持 UTF-8 与 GB18030 文件 · 单表最多 5 万条 / 5 MiB · 保留学号前导零 · 原表不修改</footer></main>
+<dialog id="pair-guide" aria-labelledby="guide-heading">
+  <p class="eyebrow">独立练习 · 虚构文件名</p>
+  <h2 id="guide-heading">同一编号，怎样才算两种各一？</h2>
+  <p>这里用「编号_说明.扩展名」。如果文件叫 001.pdf，请选「编号.扩展名」。只看后缀，不能验证内容。</p>
+  <ol id="guide-rows"></ol>
+  <p id="guide-note" role="status"></p>
+  <p class="note">实际处理时先核实归属，再给文件副本改名，重选完整一批。练习不接触原件或当前名单。</p>
+  <div class="material-actions">
+    <button id="guide-fix" class="primary">模拟修正并重选</button>
+    <button id="guide-close">关闭练习</button>
+  </div>
+</dialog></body></html>

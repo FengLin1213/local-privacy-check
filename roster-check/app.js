@@ -181,6 +181,31 @@ $('export-changes').onclick=exportChanges;
 let pairPreview=null,pairPage=0;
 const pairKinds={none:'两种都未见',pdfOnly:'仅见 PDF',wordOnly:'仅见 Word',both:'两种各一',multiple:'同类多份',unknown:'其他类型待核'};
 const pairReasons={ambiguous:'编号歧义',invalid:'无有效编号',unknown:'未知后缀',outside:'名单外',duplicateA:'A 表重号'};
+// The tutorial runs the same parser with fixed strings. It has no access to
+// the current selection, A/B tables, export methods or real files.
+function paintGuide(repaired){
+  const groups=[
+    ['001_报告.pdf','001_报告.docx'],
+    [repaired?'002_修订.pdf':'002_第2版.pdf','002_报告.doc'],
+    ['003_原稿.docx','003_修改.doc']
+  ];
+  const parsed=RosterNames.analyze(groups.flat(),'prefix');
+  const report=RosterPairs.inspect([['001'],['002'],['003']],0,parsed.rows);
+  const list=$('guide-rows');list.replaceChildren();
+  report.people.forEach((person,i)=>{
+    const li=add('li',null,list);
+    add('code',groups[i].join('、'),li);
+    add('b',pairKinds[person.kind],li);
+  });
+  $('guide-note').textContent=repaired?
+    '002 的副本改为 002_修订.pdf 后，只剩一段数字，现已识别出一份 PDF 和一份 Word。003 的两份都是 Word，仍需核查。':
+    '002_第2版.pdf 有两段数字，不能确定编号，因此只计入 002 的 Word。试试把虚构副本改成 002_修订.pdf。';
+  $('guide-fix').textContent=repaired?'恢复原例子':'模拟修正并重选';
+  $('guide-fix').onclick=()=>paintGuide(!repaired);
+}
+$('pair-try').onclick=()=>{paintGuide(false);$('pair-guide').showModal();};
+$('guide-close').onclick=()=>$('pair-guide').close();
+
 function pairMode(){return $('mode-pairs').checked;}
 function pairBlock(){
   const a=states.a.table;
@@ -245,6 +270,9 @@ function previewPairs(names){
   const {people,aIssues,problems,files,warnings:w,counts}=report;
   $('materials-error').textContent='';
   $('pair-preview').hidden=false;
+  $('pair-stop').hidden=report.canAssess;
+  $('pair-stop').textContent=report.canAssess?'':'没有 PDF 或 Word 能对应 A 表的唯一编号，暂不列缺件名单。请检查文件名规则、后缀及 A 表编号，切换规则可立即重算。';
+  $('pair-counts').hidden=!report.canAssess;
   $('pair-total').textContent='核查 A 表 '+people.length+' 个唯一数字编号 · 选中 '+files.length+' 个文件。'+
     (counts.multiple?'同类多份请核查版本，不自动选取最新文件。':'');
   $('pair-warning').textContent=problems.length||aIssues.length?
@@ -253,17 +281,17 @@ function previewPairs(names){
   const picker=$('pair-view'),summary=$('pair-counts');
   picker.replaceChildren();summary.replaceChildren();
   const option=(name,key,n)=>{add('option',name+'（'+n+'）',picker).value=key;};
-  option('全部编号','people',people.length);
+  if(report.canAssess)option('全部编号','people',people.length);
   option('问题文件','problems',problems.length);
   option('全部文件','files',files.length);
   option('A 表异常行','aIssues',aIssues.length);
-  for(const [kind,label] of Object.entries(pairKinds)){
+  if(report.canAssess)for(const [kind,label] of Object.entries(pairKinds)){
     const button=add('button',label,summary);button.dataset.kind=kind;
     add('b',String(counts[kind]),button);
     button.onclick=()=>pairView(kind);
     option(label,kind,counts[kind]);
   }
-  pairView('people');
+  pairView(report.canAssess?'people':'problems');
 }
 $('pair-view').onchange=()=>pairView($('pair-view').value);
 $('pair-search').oninput=()=>{pairPage=0;drawPairs();};
@@ -389,7 +417,7 @@ $('materials-apply').onclick=()=>{
   $('material-note').hidden=false;
   $('material-note').classList.toggle('error',!!skipped);
   $('material-note').textContent='由文件名生成 '+accepted+' 行，重复编号 '+duplicateIds+' 组。'+
-    (skipped?skipped+' 个文件未计入。请人工核对并补齐 B 表后再催收。':'没有写入文件名或文件内容。');
+    (skipped?skipped+' 个文件未计入。请核对后重选完整材料或导入完整 B 表 CSV，再使用催收清单。':'没有写入文件名或文件内容。');
   $('materials').open=false;
   status('B 表已更新。请确认匹配列后重新对账。');
   $('panel-b').scrollIntoView({block:'center'});
@@ -404,10 +432,19 @@ function invalidate(){
   ['filters','rows'].forEach(x=>$(x).replaceChildren());
   updateReady();
 }
+function clearMaterialNotice(){
+  materialStats=null;
+  $('material-note').hidden=true;$('material-note').textContent='';
+}
 function beginInput(side,keepSelection=false){
   if(side==='a'){endRound();forgetPairs();}
   else{
-    discardPreview();materialStats=null;$('material-note').hidden=true;$('material-note').textContent='';
+    discardPreview();
+    // A pasted edit (even just a trailing newline) or a failed replacement
+    // cannot prove that unrecognized materials have been accounted for.
+    if(materialStats?.skipped){
+      $('material-note').textContent='上批材料有 '+materialStats.skipped+' 个文件未计入。仅修改文本不会解除催收限制；请核对后重选完整材料，或导入完整的 B 表 CSV。';
+    }else clearMaterialNotice();
   }
   const s=states[side];s.reading=false;
   clearTimeout(timers[side]);
@@ -483,6 +520,10 @@ async function load(side,file){
       try{t=new TextDecoder('gb18030',{fatal:true}).decode(bytes);encoding='GB18030';}catch{throw Error('无法识别文本编码，请从 Excel 另存为 CSV UTF-8。');}
     }
     s.encoding=encoding;$('text-'+side).value=t;parseSide(side);
+    if(side==='b'&&s.table){
+      const index=+$('key-b').value;
+      if(s.table.records.some(row=>row[index]?.trim()))clearMaterialNotice();
+    }
   }catch(e){
     if(s.token!==token)return;
     note.classList.add('error');
@@ -569,7 +610,7 @@ function reminderState(){
   if(pairMode()||!results||tab!=='onlyLeft'||!results.onlyLeft.length)return null;
   const header=states.a.table.head[+$('key-a').value];
   const count=results.onlyLeft.length;
-  if(materialStats?.skipped)return {issue:'有文件名未识别或存在歧义。请先人工核对并补齐 B 表，再重新对账。'};
+  if(materialStats?.skipped)return {issue:'有文件名未识别或存在歧义。请核对后重选完整材料，或导入完整 B 表 CSV。仅修改文本不会解除限制。'};
   if(!CSVCheck.isIdHeader(header))return {issue:'为避免导出姓名或联系方式，请先用学号、工号、编号等编号列匹配。'};
   if($('search').value.trim())return {issue:'请先清空搜索。催收清单只导出完整的「仅 A 表」，不能按显示值筛选。'};
   return {header,count};
@@ -653,6 +694,7 @@ $('export-current').onclick=()=>exportCSV(true);
 $('search').oninput=()=>{page=0;render();};
 $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 function replaceBoth(text){
+  clearMaterialNotice();
   reviewOption.checked=false;$('mode-list').checked=true;$('materials').open=false;
   for(const side of ['a','b']){
     beginInput(side);

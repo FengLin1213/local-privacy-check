@@ -59,3 +59,15 @@ test('50,000 filenames in 25,000 pairs produce exactly 25,000 statuses',()=>{
   assert.equal(result.people.at(-1).id,'024999');
   assert.equal(result.problems.length,0);
 });
+
+test('no absence assessment for a mismatched rule, off-list forms or unsupported formats only',()=>{
+  const inputs=['001_报告.pdf','001_报告.docx','002_报告.pdf','002_报告.docx'];
+  const ids=['001','002'];
+  assert.equal(run(ids,inputs,'plain').canAssess,false);
+  assert.equal(run(ids,['999.pdf','999.docx'],'plain').canAssess,false);
+  assert.equal(run(ids,['001.zip','002.txt'],'plain').canAssess,false);
+  assert.equal(run(['001','001'],['001.pdf'],'plain').canAssess,false);
+  const corrected=run(ids,inputs,'prefix');
+  assert.equal(corrected.canAssess,true);
+  assert.equal(corrected.counts.both,2);
+});

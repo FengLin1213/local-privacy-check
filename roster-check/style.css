@@ -139,3 +139,13 @@ details div{white-space:pre-wrap}
   #pair-rows small{display:inline;margin-left:8px}
   #pair-close{width:100%}
 }
+
+#pair-try{margin:6px 0;color:var(--blue);font-weight:600}
+#pair-stop{margin:8px 0;font-size:.88rem;font-weight:650}
+#pair-guide{width:min(94vw,620px);max-height:92vh;padding:clamp(16px,3vw,28px);color:var(--navy);background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 60px #10264b33}
+#pair-guide::backdrop{background:#10244066}
+#pair-guide p:not(.eyebrow,.note){font-size:.87rem}
+#guide-rows{list-style:none;padding:0;font-size:.84rem}
+#guide-rows li{display:flex;justify-content:space-between;gap:5px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;overflow-wrap:anywhere}
+#guide-rows b{color:var(--blue)}
+#guide-note{background:#edf3ff;padding:10px;border-radius:7px}
