@@ -310,6 +310,132 @@ async function checkReminder(p) {
   console.log('reminder CSV exact bytes:',length,'for sample and',bytes,'for 47 A-only rows; original CSV unchanged');
 }
 
+async function chooseMaterials(p,names){
+  // Exercise the visible picker with synthetic files, not an injected list of names.
+  const [picker]=await Promise.all([p.waitForEvent('filechooser'),p.click('.pick-many')]);
+  assert(picker.isMultiple());
+  await picker.setFiles(names.map(name=>({
+    name,mimeType:'application/octet-stream',buffer:Buffer.from('file-body-must-not-be-read')
+  })));
+}
+async function checkMaterials(p) {
+  await p.click('#reset');
+  await paste(p,'#text-a','学号,姓名\n001,甲\n002,乙\n003,丙\n004,丁');
+  await paste(p,'#text-b','编号,姓名\n001,甲');
+  await p.click('#compare');
+  const original=await p.inputValue('#text-b');
+  await p.evaluate(()=>{
+    const audit=window.materialAudit={names:0,forbidden:[]};
+    const deny=what=>function(){audit.forbidden.push(what);throw Error('forbidden: '+what);};
+    const getName=Object.getOwnPropertyDescriptor(File.prototype,'name').get;
+    Object.defineProperty(File.prototype,'name',{get(){audit.names++;return getName.call(this);}});
+    for(const key of ['lastModified','size','type','webkitRelativePath','lastModifiedDate']){
+      Object.defineProperty(File.prototype,key,{get:deny('file.'+key)});
+    }
+    for(const key of ['arrayBuffer','bytes','stream','text','slice']){
+      Object.defineProperty(File.prototype,key,{value:deny('file.'+key)});
+    }
+    for(const key of ['readAsText','readAsArrayBuffer','readAsBinaryString','readAsDataURL']){
+      FileReader.prototype[key]=deny('FileReader.'+key);
+    }
+    const create=URL.createObjectURL;
+    URL.createObjectURL=blob=>{
+      if(blob instanceof File)deny('file URL')();
+      return create.call(URL,blob);
+    };
+    Storage.prototype.setItem=deny('storage write');
+    IDBFactory.prototype.open=deny('IndexedDB');
+  });
+  await p.click('#materials summary');
+  assert(await p.isDisabled('#materials-files'));
+  await p.selectOption('#materials-rule','prefix');
+  const files=['001_作业.pdf','002_最新.mp4','002_最新.mp4','003_第2次.docx','未编号.pdf','<img src=x>.zip'];
+  await chooseMaterials(p,files);
+  assert.equal(await p.inputValue('#text-b'),original);
+  assert(await p.isDisabled('#materials-apply') && await p.isDisabled('#compare'));
+  assert(await p.isVisible('#result'));
+  assert.match(await p.textContent('#materials-count'),/单一编号 1 个.*重复编号 1 组（2 个文件）.*歧义 1 个.*未识别 2 个/);
+  assert.equal(await p.locator('#materials-rows img').count(),0);
+  assert.match(await p.textContent('#materials-consent'),/覆盖现有 B 表/);
+  for(const [kind,count] of [['duplicate',2],['ambiguous',1],['invalid',2]]){
+    await p.selectOption('#materials-kind',kind);
+    assert.equal(await p.locator('#materials-rows li').count(),count);
+  }
+  await p.check('#materials-verified');
+  await p.selectOption('#materials-rule','plain');
+  assert(!(await p.isChecked('#materials-verified')));
+  assert(await p.isDisabled('#materials-apply'));
+  await p.click('#materials-cancel');
+  assert.equal(await p.inputValue('#text-b'),original);
+  assert.equal(await p.textContent('#materials-rows'),'');
+  assert(await p.isEnabled('#compare'));
+  await p.click('#materials summary');
+  await p.selectOption('#materials-rule','prefix');
+  await chooseMaterials(p,files);
+  await p.check('#materials-verified');
+  await p.click('#materials-apply');
+  assert.equal(await p.inputValue('#text-b'),'编号\n001\n002\n002');
+  assert(await p.isHidden('#result') && await p.isDisabled('#export'));
+  assert.equal(await p.textContent('#materials-rows'),'');
+  assert.match(await p.textContent('#material-note'),/3 个文件未计入/);
+  await p.click('#compare');
+  assert.deepEqual(await p.locator('#filters b').allTextContents(),['1','2','0','1','0']);
+  assert.match(await p.textContent('#detail'),/不能据此认定未交/);
+  await p.click('#reminder summary');
+  assert(await p.isDisabled('#export-reminder'));
+  const exported=await csvDownload(p,'#export');
+  assert.equal(exported.length,5);
+  assert(!/作业|最新|第2次|未编号|file-body|\.pdf|\.mp4/.test(JSON.stringify(exported)));
+  await p.click('#track-round');
+  await p.click('#materials summary');
+  await p.selectOption('#materials-rule','plain');
+  const next=['001.pdf','002.mp4','003.docx',...Array.from({length:19},(_,i)=>'X'+i+'.pdf')];
+  await chooseMaterials(p,next);
+  await p.click('#materials-next');
+  assert.equal(await p.textContent('#materials-page'),'2 / 2');
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.check('#materials-verified');
+  await chooseMaterials(p,['001.pdf','002.mp4','003.docx']);
+  assert(!(await p.isChecked('#materials-verified')));
+  await p.check('#materials-verified');
+  await p.click('#materials-apply');
+  await p.click('#compare');
+  assert.match(await p.textContent('#round-state'),/新增匹配 2/);
+  assert.deepEqual((await changeDownload(p)).map(r=>r[1]),['002','003']);
+  await p.click('#reminder summary');
+  await p.check('#reminder-confirm');
+  await expectDownloadBytes(p,'#export-reminder',['"编号","类别"','"004","仅 A 表"'],'名单对账_催收编号.csv');
+  await p.click('#reset');
+  await p.click('#demo');
+  await p.check('#review-displays');
+  await p.click('#materials summary');
+  await p.selectOption('#materials-rule','prefix');
+  await chooseMaterials(p,['001_演示.pdf']);
+  assert(await p.isDisabled('#materials-apply'));
+  assert.match(await p.textContent('#materials-block'),/显示列/);
+  await p.click('#reset');
+  assert.equal(await p.textContent('#materials-rows'),'');
+  await paste(p,'#text-a','学号,姓名\n001,甲\n002,乙\n004,丁');
+  assert.equal(await p.inputValue('#text-b'),'');
+  await p.click('#materials summary');
+  await p.selectOption('#materials-rule','prefix');
+  await chooseMaterials(p,['001_报告.pdf','004_作业.docx','010_材料.doc']);
+  assert.equal(await p.inputValue('#text-b'),'');
+  assert.match(await p.textContent('#materials-consent'),/写入 B 表/);
+  await p.check('#materials-verified');
+  await p.click('#materials-apply');
+  await p.click('#compare');
+  assert.deepEqual(await p.locator('#filters b').allTextContents(),['2','1','1','0','0']);
+  assert.equal(await p.inputValue('#text-b'),'编号\n001\n004\n010');
+  assert.equal(await p.locator('#materials-files').evaluate(el=>el.files.length),0);
+  await p.click('#reset');
+  const audit=await p.evaluate(()=>window.materialAudit);
+  assert.equal(audit.names,files.length*2+next.length+3+1+3);
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  assert.deepEqual(audit.forbidden,[]);
+  console.log('material picker: '+audit.names+' File.name reads, no other file APIs or storage writes');
+}
+
 async function checkLimit(p) {
   const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
   for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
@@ -350,6 +476,7 @@ async function checkLimit(p) {
       await checkTrials(p);
       await checkReminder(p);
       if(width===1366&&process.env.ROSTER_STRESS==='1')await checkLimit(p);
+      await checkMaterials(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');
       await p.close();

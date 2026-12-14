@@ -12,7 +12,7 @@ let results=null,tab='onlyLeft',page=0,timers={};
 let inputMode='empty';
 function setInputMode(mode){
   inputMode=mode;
-  const locked=mode==='custom';
+  const locked=mode==='custom'||!!pendingNames;
   $('demo').disabled=$('demo-progress').disabled=locked;
   $('demo-note').textContent=locked?'样例已暂停，避免覆盖正在使用的名单。':'样例全部虚构，不用准备文件。';
   $('trial').hidden=mode!=='sample';
@@ -30,7 +30,7 @@ function resetInputs(){
   replaceBoth({a:'',b:''});status('两份名单已清空。');
 }
 function runTrial(withProgress){
-  if(inputMode==='custom')return;
+  if(inputMode==='custom'||pendingNames)return;
   // A restored browser form may have text before an input event is fired.
   if(inputMode==='empty'&&($('text-a').value||$('text-b').value)){
     setInputMode('custom');return;
@@ -176,6 +176,114 @@ $('change-prev').onclick=()=>{changePage--;renderChanges();};
 $('change-next').onclick=()=>{changePage++;renderChanges();};
 $('export-changes').onclick=exportChanges;
 
+// Filename preview is not B. Retain strings only until cancellation or confirmation.
+let pendingNames=null,materialStats=null,namePage=0;
+const nameLabels={all:'全部文件',single:'单一编号',duplicate:'重复编号',ambiguous:'编号歧义',invalid:'未识别'};
+const namePageSize=20;
+function materialBlock(){
+  if(!pendingNames)return '';
+  if(!pendingNames.accepted)return '没有可写入的编号。请更换规则或重新选择文件。';
+  if(reviewOption.checked)return '文件名只生成编号，不能核对显示列。如需继续，请先取消下方「同时核对显示列」。';
+  if(anchor&&(anchor.schema.key!==0||anchor.schema.keyName!=='编号')){
+    return '正在进行的对照要求不同的 B 表列名或位置。请先结束对照，再使用编号名单。';
+  }
+  return '';
+}
+function syncMaterials(){
+  $('materials-files').disabled=!$('materials-rule').value||!!states.b.reading;
+  if(!pendingNames)return;
+  const block=materialBlock();
+  $('materials-block').textContent=block;
+  $('materials-verified').disabled=!!block;
+  if(block)$('materials-verified').checked=false;
+  $('materials-apply').disabled=!!block||!$('materials-verified').checked;
+}
+function discardPreview(){
+  pendingNames=null;namePage=0;
+  $('materials-rule').value='';$('materials-files').value='';
+  $('materials-preview').hidden=true;
+  $('materials-verified').checked=false;$('materials-apply').disabled=true;
+  $('materials-rows').replaceChildren();$('materials-kind').replaceChildren();
+  for(const id of ['materials-count','materials-block','materials-error'])$(id).textContent='';
+  setInputMode(inputMode);syncMaterials();
+}
+function drawFilenames(){
+  const kind=$('materials-kind').value;
+  const rows=kind==='all'?pendingNames.rows:pendingNames.rows.filter(r=>r.kind===kind);
+  const body=$('materials-rows');body.replaceChildren();body.scrollTop=0;
+  for(const r of rows.slice(namePage*namePageSize,(namePage+1)*namePageSize)){
+    const item=add('li',null,body);item.dataset.kind=r.kind;
+    add('bdi',r.name,item);add('code',r.id||'不写入',item);add('span',nameLabels[r.kind],item);
+  }
+  const pages=Math.ceil(rows.length/namePageSize);
+  $('materials-pager').hidden=pages<=1;
+  $('materials-prev').disabled=!namePage;$('materials-next').disabled=namePage+1>=pages;
+  $('materials-page').textContent=(namePage+1)+' / '+pages;
+}
+function previewFiles(names){
+  const preview=RosterNames.analyze(names,$('materials-rule').value);
+  pendingNames=preview;namePage=0;
+  const {rows,counts,duplicateIds,accepted,skipped}=preview;
+  $('materials-verified').checked=false;
+  $('materials-error').textContent='';
+  $('materials-preview').hidden=false;
+  $('materials-count').textContent='选中 '+rows.length+' 个文件。单一编号 '+counts.single+' 个，重复编号 '+duplicateIds+
+    ' 组（'+counts.duplicate+' 个文件），歧义 '+counts.ambiguous+' 个，未识别 '+counts.invalid+' 个。';
+  $('materials-consent').textContent='我已核对全部预览，确认'+($('text-b').value?'覆盖现有 B 表':'写入 B 表')+
+    '。重复编号逐条保留'+(skipped?'，不计入 '+skipped+' 个歧义或未识别文件':'')+'。';
+  $('materials-apply').textContent='确认生成 B 表（'+accepted+' 行）';
+  const picker=$('materials-kind');picker.replaceChildren();
+  for(const [kind,label] of Object.entries(nameLabels)){
+    const n=kind==='all'?rows.length:counts[kind];
+    if(n)add('option',label+'（'+n+'）',picker).value=kind;
+  }
+  drawFilenames();setInputMode(inputMode);updateReady();
+}
+$('materials-rule').onchange=()=>{
+  const rule=$('materials-rule').value;
+  if(!rule){discardPreview();updateReady();return;}
+  if(pendingNames)previewFiles(pendingNames.rows.map(r=>r.name));
+  else syncMaterials();
+};
+$('materials-files').onchange=e=>{
+  const picker=e.currentTarget;
+  if(!picker.files.length)return;
+  try{
+    // The only operation on a material File is reading File.name.
+    previewFiles(RosterNames.namesOnly(picker.files));
+  }catch(error){
+    discardPreview();updateReady();$('materials-error').textContent=error.message;
+  }finally{picker.value='';}
+};
+$('materials-kind').onchange=()=>{namePage=0;drawFilenames();};
+$('materials-prev').onclick=()=>{namePage--;drawFilenames();};
+$('materials-next').onclick=()=>{namePage++;drawFilenames();};
+$('materials-verified').onchange=syncMaterials;
+$('materials-cancel').onclick=()=>{
+  discardPreview();updateReady();$('materials').open=false;
+  $('materials').querySelector('summary').focus();
+};
+$('materials').ontoggle=()=>{
+  if(!$('materials').open&&pendingNames){discardPreview();updateReady();}
+};
+$('materials-apply').onclick=()=>{
+  if(!pendingNames||materialBlock()||!$('materials-verified').checked)return;
+  const {accepted,skipped,duplicateIds}=pendingNames;
+  const table=RosterNames.buildTable(pendingNames);
+  setInputMode('custom');
+  beginInput('b');
+  $('text-b').value=table;
+  parseSide('b');
+  materialStats={accepted,skipped,duplicateIds};
+  $('material-note').hidden=false;
+  $('material-note').classList.toggle('error',!!skipped);
+  $('material-note').textContent='由文件名生成 '+accepted+' 行，重复编号 '+duplicateIds+' 组。'+
+    (skipped?skipped+' 个文件未计入。请人工核对并补齐 B 表后再催收。':'没有写入文件名或文件内容。');
+  $('materials').open=false;
+  status('B 表已更新。请确认匹配列后重新对账。');
+  $('panel-b').scrollIntoView({block:'center'});
+};
+
 function invalidate(){
   clearChanges();
   results=null;$('result').hidden=true;
@@ -187,7 +295,10 @@ function invalidate(){
 }
 function beginInput(side,keepSelection=false){
   if(side==='a')endRound();
-  const s=states[side];
+  else{
+    discardPreview();materialStats=null;$('material-note').hidden=true;$('material-note').textContent='';
+  }
+  const s=states[side];s.reading=false;
   clearTimeout(timers[side]);
   s.token=(s.token||0)+1;
   if(!keepSelection)s.selection=null;
@@ -209,7 +320,8 @@ function updateReady(){
   });
   // Never silently fall back to a key-only comparison after the user opts in.
   reviewOption.disabled=!eligible&&!reviewOption.checked;
-  $('compare').disabled=!ready||(reviewOption.checked&&!eligible)||!compatibleB();
+  $('compare').disabled=!ready||(reviewOption.checked&&!eligible)||!compatibleB()||!!pendingNames;
+  syncMaterials();
   promptRound();
   const note=$('review-note');
   note.classList.toggle('error',ready&&reviewOption.checked&&!eligible);
@@ -248,6 +360,7 @@ async function load(side,file){
   if(!file)return;
   const s=states[side],token=beginInput(side),note=$('note-'+side);
   selectColumns(side,[]);
+  s.reading=true;syncMaterials();
   note.textContent='正在读取新文件…';status('');
   try{
     if(/\.xlsx?$/i.test(file.name))throw Error('暂不支持 Excel 文件，请另存为 CSV。');
@@ -263,6 +376,8 @@ async function load(side,file){
     if(s.token!==token)return;
     note.classList.add('error');
     note.textContent=e.message+($('text-'+side).value?' 上次的文本仍在，未用于对账。请编辑文本或重新选文件。':'');
+  }finally{
+    if(s.token===token){s.reading=false;syncMaterials();}
   }
 }
 function setTab(k){
@@ -298,7 +413,7 @@ function render(){
   current.textContent='导出'+(filtered?'筛选结果':categories[tab])+'（'+count+' 行）';
   const unit=tab==='duplicates'?'组':(tab==='matched'||tab==='review')?'对':'条';
   const scope=filtered?'筛出 '+list.length+' / '+results[tab].length:'共 '+list.length;
-  const explanation=results.review&&tab==='matched'?'匹配键一致，显示值非空且一致。':notes[tab];
+  const explanation=materialStats?.skipped&&tab==='onlyLeft'?'有 '+materialStats.skipped+' 个文件未计入 B 表，请先人工核对，不能据此认定未交。':results.review&&tab==='matched'?'匹配键一致，显示值非空且一致。':notes[tab];
   $('detail').textContent=scope+' '+unit+'。'+explanation+(tab==='duplicates'?' 按整组导出。':'');
   document.querySelector('.scroll').scrollTop=0;
   $('page').textContent=(page+1)+' / '+pages;$('prev').disabled=page===0;$('next').disabled=page+1>=pages;
@@ -325,6 +440,7 @@ function compare(){
     }
     const rows=differences.reduce((n,k)=>n+RosterCheck.rowCount(results[k]||[]),0);
     $('summary').textContent=(results.review?'两列一致 ':'已匹配 ')+results.matched.length+' 对，差异涉及 '+rows+' 行。';
+    if(materialStats?.skipped)$('summary').textContent+=' 有 '+materialStats.skipped+' 个文件未计入，请先核对。';
     $('result').hidden=false;
     $('export').disabled=!rows;
     $('export').textContent='导出全部差异 CSV（'+rows+' 行）';
@@ -342,6 +458,7 @@ function reminderState(){
   if(!results||tab!=='onlyLeft'||!results.onlyLeft.length)return null;
   const header=states.a.table.head[+$('key-a').value];
   const count=results.onlyLeft.length;
+  if(materialStats?.skipped)return {issue:'有文件名未识别或存在歧义。请先人工核对并补齐 B 表，再重新对账。'};
   if(!CSVCheck.isIdHeader(header))return {issue:'为避免导出姓名或联系方式，请先用学号、工号、编号等编号列匹配。'};
   if($('search').value.trim())return {issue:'请先清空搜索。催收清单只导出完整的「仅 A 表」，不能按显示值筛选。'};
   return {header,count};
@@ -425,7 +542,7 @@ $('export-current').onclick=()=>exportCSV(true);
 $('search').oninput=()=>{page=0;render();};
 $('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 function replaceBoth(text){
-  reviewOption.checked=false;
+  reviewOption.checked=false;$('materials').open=false;
   for(const side of ['a','b']){
     beginInput(side);
     $('text-'+side).value=text[side];

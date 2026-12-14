@@ -81,3 +81,34 @@ details div{white-space:pre-wrap}
 .reminder-actions label{display:flex;align-items:center;gap:6px;font-size:.8rem}
 #reminder-confirm{flex:none;width:17px;height:17px;margin:0;accent-color:var(--blue)}
 @media(max-width:540px){#export-reminder{width:100%}}
+
+#materials{padding:10px 16px;margin-top:14px;font-size:.89rem}
+#materials summary{font-weight:650}
+#materials[open]{padding-bottom:16px}
+.material-pickers{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0 7px;font-size:.84rem}
+.material-pickers label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-weight:650}
+.material-pickers select,.pick-many{font-weight:400;width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:7px}
+#materials-preview{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+#materials-preview h3{margin:0;font-size:.95rem}
+#materials-count{margin:4px 0 12px;color:var(--navy);font-size:.85rem}
+#materials-kind{max-width:16rem;padding:6px;font-size:.84rem}
+#materials-rows{padding:0;list-style:none;font-size:.83rem;max-height:285px;overflow:auto}
+#materials-rows li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.42fr) 6em;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#materials-rows span{text-align:right;color:#215344}
+#materials-rows li:not([data-kind=single]) span{color:#86400a}
+#materials-block{font-size:.82rem}
+.material-consent,.material-actions{display:flex;align-items:center;gap:9px;font-size:.84rem}
+#materials-verified{margin:0;flex:none;width:17px;height:17px;accent-color:var(--blue)}
+.material-actions{margin-top:12px;flex-wrap:wrap}
+@media(max-width:630px){
+  .material-pickers{grid-template-columns:minmax(0,1fr)}
+  #materials-rows li{grid-template-columns:minmax(0,1fr) 5.5em;gap:3px}
+  #materials-rows bdi{grid-column:1/-1}
+  .material-actions button{flex:1 1 auto}
+}
+
+.pick-many{position:relative;display:flex;align-items:center;justify-content:center;background:var(--soft);color:var(--blue)}
+.pick-many input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.pick-many:focus-within{outline:2px solid #345bbb;outline-offset:2px}
+.pick-many:has(input:disabled){background:#edf1f5;color:#687386}
+.pick-many input:disabled{cursor:not-allowed}

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
-<link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.3.2</small></div><span class="private">● 仅本机处理</span></header>
+<link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="filenames.js"></script><script defer src="app.js"></script></head>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.4.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -9,8 +9,37 @@
 </div></section>
 <section aria-label="导入两份名单" class="inputs">
 <div class="panel" id="panel-a"><div class="panel-head"><span class="slot">A</span><h2>基准表 <small>例如报名表</small></h2></div><label class="picker">选择 CSV 或 TSV<input id="file-a" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"></label><label class="small-label" for="text-a">或粘贴含表头的表格</label><textarea id="text-a" rows="4" spellcheck="false" placeholder="学号,姓名&#10;001,示例甲"></textarea><div class="options"><label>匹配列 <select id="key-a" disabled></select></label><label>显示列 <select id="name-a" disabled></select></label></div><p id="note-a" class="note" aria-live="polite"></p></div>
-<div class="panel" id="panel-b"><div class="panel-head"><span class="slot second">B</span><h2>核对表 <small>例如签到表</small></h2></div><label class="picker">选择 CSV 或 TSV<input id="file-b" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"></label><label class="small-label" for="text-b">或粘贴含表头的表格</label><textarea id="text-b" rows="4" spellcheck="false" placeholder="编号,签到人&#10;001,示例甲"></textarea><div class="options"><label>匹配列 <select id="key-b" disabled></select></label><label>显示列 <select id="name-b" disabled></select></label></div><p id="note-b" class="note" aria-live="polite"></p></div>
+<div class="panel" id="panel-b"><div class="panel-head"><span class="slot second">B</span><h2>核对表 <small>例如签到表</small></h2></div><label class="picker">选择 CSV 或 TSV<input id="file-b" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"></label><label class="small-label" for="text-b">或粘贴含表头的表格</label><textarea id="text-b" rows="4" spellcheck="false" placeholder="编号,签到人&#10;001,示例甲"></textarea><div class="options"><label>匹配列 <select id="key-b" disabled></select></label><label>显示列 <select id="name-b" disabled></select></label></div><p id="note-b" class="note" aria-live="polite"></p><p id="material-note" class="note" hidden></p></div>
 </section>
+<details id="materials" class="panel">
+  <summary>没有 B 表？从材料文件名生成名单</summary>
+  <p class="note">只读取文件名，不打开文件内容。请选完整的一批材料。确认前不会改动 B 表，现有结果仍对应原表。</p>
+  <div class="material-pickers">
+    <label>1. 选择文件名规则
+      <select id="materials-rule" autocomplete="off">
+        <option value="">请选择规则</option>
+        <option value="prefix">编号_说明.扩展名（001_作业.pdf）</option>
+        <option value="plain">编号.扩展名（001.pdf）</option>
+      </select>
+    </label>
+    <label>2. 批量选择材料文件
+      <span class="pick-many">选择文件（可多选）<input id="materials-files" type="file" multiple disabled></span>
+    </label>
+  </div>
+  <p class="note">编号限 1 至 48 位半角数字，保留前导零。除最后一个扩展名外，出现多段数字不猜编号。重选文件会替换本次预览。</p>
+  <p id="materials-error" class="note error" role="alert"></p>
+  <section id="materials-preview" hidden aria-labelledby="materials-heading">
+    <h3 id="materials-heading">3. 核对预览</h3>
+    <p id="materials-count" role="status"></p>
+    <label class="small-label" for="materials-kind">按识别结果查看</label>
+    <select id="materials-kind"></select>
+    <ol id="materials-rows" aria-label="文件名、编号与识别结果"></ol>
+    <div class="pager" id="materials-pager"><button id="materials-prev">上一页</button><span id="materials-page"></span><button id="materials-next">下一页</button></div>
+    <p class="error" id="materials-block" role="status"></p>
+    <label class="material-consent"><input id="materials-verified" type="checkbox" autocomplete="off"><span id="materials-consent"></span></label>
+    <div class="material-actions"><button id="materials-apply" class="primary" disabled>确认生成 B 表</button><button id="materials-cancel">取消预览</button></div>
+  </section>
+</details>
 <div class="secondary-check">
   <label><input type="checkbox" id="review-displays" aria-describedby="review-note" disabled> 同时核对显示列</label>
   <span id="review-note" aria-live="polite">例如按学号匹配，再检查姓名。</span>

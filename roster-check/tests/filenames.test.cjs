@@ -1,0 +1,53 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {namesOnly,analyze,buildTable}=require('../filenames.js');
+const {compare}=require('../reconcile.js');
+const {parse}=require('../csv.js');
+test('a filename rule must be chosen; no default inference',()=>{
+  for(const mode of [undefined,'','auto'])assert.throws(()=>analyze(['001_测试.pdf'],mode),/规则/);
+  assert.throws(()=>namesOnly({length:50001}),/5 万/);
+});
+test('file adapters touch only name, neither metadata nor contents',()=>{
+  const files=['001_甲.pdf','002_乙.mp4'].map(name=>new Proxy({name},{
+    get(obj,prop){assert.equal(prop,'name');return obj[prop];}
+  }));
+  assert.deepEqual(namesOnly(files),['001_甲.pdf','002_乙.mp4']);
+});
+test('explicit prefix rule preserves leading zeros and ignores digits only in the extension',()=>{
+  const output=analyze(['001_甲.pdf','01_乙.mp4','1_丙.7z','002_报告_备注.DOCX','003.pdf'],'prefix');
+  assert.deepEqual(output.counts,{single:4,duplicate:0,ambiguous:0,invalid:1});
+  assert.equal(buildTable(output),'编号\n001\n01\n1\n002');
+});
+test('multiple number runs, revision suffixes and additional Unicode digits never guess',()=>{
+  const output=analyze(['001_002.pdf','003_第２版.PDF','002_作业 (1).txt','2025_001_甲.zip','001-002.pdf'],'prefix');
+  assert.equal(output.counts.ambiguous,5);
+  assert(output.rows.every(r=>!r.id));
+  assert.throws(()=>buildTable(output),/编号/);
+});
+test('reject paths, unsafe names, Unicode-only IDs, missing title or extension, and formula prefixes',()=>{
+  const bad=['../001_报告.pdf','a\\003_报告.pdf','\u202e001_报告.pdf','001_.pdf','001_报告','００１_报告.pdf','+001_报告.pdf','=1_报告.pdf','1'.repeat(49)+'_x.txt','001_  .csv'];
+  assert.equal(analyze(bad,'prefix').counts.invalid,bad.length);
+});
+test('plain mode accepts a numeric stem only and keeps all duplicate rows',()=>{
+  const result=analyze(['001.pdf','001.pdf','001.docx','002_乙.txt','003.txt'],'plain');
+  assert.deepEqual(result.counts,{single:1,duplicate:3,ambiguous:0,invalid:1});
+  assert.equal(result.duplicateIds,1);
+  assert.equal(buildTable(result),'编号\n001\n001\n001\n003');
+});
+test('generated B contains no names and never launders repeats into a valid match',()=>{
+  const names=['001_甲.pdf','001_重复.png','002_乙.docx','003_双号4.pdf','未识别.zip'];
+  const preview=analyze(names,'prefix'),b=parse(buildTable(preview)).slice(1);
+  const r=compare([['001'],['002'],['003']],b,0,0);
+  assert.deepEqual(b,[['001'],['001'],['002']]);
+  assert.equal(r.duplicates[0].right.length,2);
+  assert.equal(r.matched[0].key,'002');
+  assert.equal(r.onlyLeft[0].key,'003');
+  assert.equal(preview.skipped,2);
+});
+test('50,000-file ceiling remains within B-table import limits',()=>{
+  const names=Array.from({length:50000},(_,i)=>String(i).padStart(48,'0')+'_文件.pdf');
+  const data=buildTable(analyze(names,'prefix'));
+  assert(Buffer.byteLength(data,'utf8')<5*1024*1024);
+  assert.equal(parse(data).length,50001);
+});
