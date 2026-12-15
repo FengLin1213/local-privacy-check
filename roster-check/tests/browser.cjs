@@ -875,6 +875,97 @@ async function checkPairRounds(p){
   console.log('paired rounds: 21 gained / 1 lost / 3 changed, cancel and scope reset OK');
 }
 
+async function checkPairScope(p){
+  const start=await p.evaluate(()=>window.materialAudit.names);
+  const first=['001.pdf','001.doc','002.docx','003.pdf'];
+  const addOnly=['004.pdf','004.docx'];
+  const b='编号\n002\n003';
+  await paste(p,'#text-a','编号\n001\n002\n003\n004');
+  await paste(p,'#text-b',b);
+  await p.click('#compare');
+  await p.click('#track-round');
+  const previous=await p.textContent('#round-state');
+  await p.click('#materials summary');
+  await p.check('#mode-pairs');
+  await p.selectOption('#materials-rule','plain');
+  await chooseMaterials(p,first);
+  assert(await p.isHidden('#pair-scope'));
+  await p.check('#pair-confirm');
+  await p.click('#pair-track');
+  const blocked=async()=>{
+    assert(await p.isDisabled('#pair-track') && await p.isDisabled('#export-pairs'));
+    assert(await p.isHidden('#pair-switch'));
+  };
+  await chooseMaterials(p,addOnly);
+  assert.match(await p.textContent('#pair-scope-note'),/3 个编号.*两种都未见/);
+  await p.check('#pair-confirm');
+  await blocked();
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.click('#pair-reselect');
+  assert(await p.isHidden('#pair-preview') && await p.isVisible('#pair-round'));
+  assert.equal(await p.textContent('#pair-scope-note'),'');
+  await chooseMaterials(p,[...first,...addOnly]);
+  assert(await p.isHidden('#pair-scope'));
+  await p.check('#pair-confirm');
+  await p.click('#pair-track');
+  assert.match(await p.textContent('#pair-round-note'),/补齐 1，转待核 0.*已按你确认/);
+
+  // A different folder can still happen to contain a valid ID.
+  const dir=await mkdtemp(path.join(tmpdir(),'wrong-batch-'));
+  try{
+    await writeFile(path.join(dir,'003.pdf'),'synthetic-only');
+    const [picker]=await Promise.all([p.waitForEvent('filechooser'),p.click('.pick-folder')]);
+    await picker.setFiles(dir);
+    await p.waitForSelector('#pair-scope');
+    assert.match(await p.textContent('#pair-scope-note'),/2 个编号.*选错文件夹/);
+    await p.check('#pair-scope-confirm');
+    await blocked();
+    await p.check('#pair-confirm');
+    assert(await p.isEnabled('#pair-track') && await p.isEnabled('#export-pairs'));
+    await p.fill('#pair-search','003');
+    await blocked();
+    await p.click('#pair-show-all');
+    assert(!(await p.isChecked('#pair-scope-confirm')) && !(await p.isChecked('#pair-confirm')));
+    await blocked();
+    await p.check('#pair-scope-confirm');
+    await p.check('#pair-confirm');
+  }finally{
+    await rm(dir,{recursive:true,force:true});
+  }
+  // A dirty batch never bypasses the hard stop via the extra acknowledgement.
+  await chooseMaterials(p,['003.pdf','999.docx']);
+  assert(await p.isHidden('#pair-scope') && await p.isDisabled('#pair-scope-confirm'));
+  assert(!(await p.isChecked('#pair-scope-confirm')) && !(await p.isChecked('#pair-confirm')));
+  await blocked();
+  // A genuine removal may be confirmed; no document from the first batch is added back.
+  await chooseMaterials(p,['002.docx','003.pdf']);
+  assert.match(await p.textContent('#pair-scope-note'),/1 个编号/);
+  await p.check('#pair-confirm');
+  await blocked();
+  await p.check('#pair-scope-confirm');
+  await expectDownloadBytes(p,'#export-pairs',['"编号","待核状态（仅按文件名）"','"001","两种都未见"',
+    '"002","仅见 Word"','"003","仅见 PDF"','"004","两种都未见"'],'名单对账_双份材料待核.csv');
+  assert(!(await p.isChecked('#pair-confirm')) && !(await p.isChecked('#pair-scope-confirm')));
+  await blocked();
+  await p.check('#pair-confirm');
+  await p.check('#pair-scope-confirm');
+  await p.click('#pair-track');
+  assert.match(await p.textContent('#pair-round-note'),/补齐 0，转待核 1.*已按你确认/);
+  assert.match(await p.textContent('#pair-rows'),/001.*两种各一 → 两种都未见/);
+  await p.click('#pair-close');
+  assert(await p.isHidden('#pair-round'));
+  assert.equal(await p.textContent('#pair-scope-note'),'');
+  assert.equal(await p.inputValue('#text-b'),b);
+  assert.equal(await p.textContent('#round-state'),previous);
+  assert(await p.isVisible('#round'));
+  await p.click('#reset');
+  const audit=await p.evaluate(()=>window.materialAudit);
+  assert.equal(audit.names-start,4+2+6+1+2+2);
+  assert.deepEqual(audit.forbidden,[]);
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  console.log('scope guard: 3 disappeared for additions only, 2 for wrong folder, 1 verified removal, B unchanged');
+}
+
 async function checkFolderFallback(p){
   await p.addInitScript(()=>{delete HTMLInputElement.prototype.webkitdirectory;});
   await p.reload();
@@ -936,6 +1027,7 @@ async function checkLimit(p) {
       await checkMixed(p);
       await checkFolder(p);
       await checkPairRounds(p);
+      await checkPairScope(p);
       await checkFolderFallback(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');

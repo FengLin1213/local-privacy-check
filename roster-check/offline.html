@@ -145,6 +145,11 @@ details div{white-space:pre-wrap}
 #pair-export-actions label{flex:1 1 19rem}
 #pair-export{margin-top:12px;padding:10px 12px;font-size:.84rem;border-radius:8px;background:var(--soft)}
 #pair-export-note{margin:0}
+#pair-scope{margin-top:10px;border-left:3px solid #b37820;padding:10px;background:#fff6e9;color:#6b4004}
+#pair-scope-note{margin:0}
+#pair-scope button{margin:7px 0;font-size:.82rem}
+#pair-scope label{display:flex;align-items:flex-start;gap:6px;font-size:.8rem}
+#pair-scope-confirm{flex:none;margin-top:4px}
 #pair-export-actions,#pair-show-all{margin-top:8px}
 #pair-close{margin-top:10px;font-size:.83rem}
 @media(max-width:650px){
@@ -187,7 +192,7 @@ SOFTWARE.
 
 -->
 </head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.9.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.9.1</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -259,8 +264,13 @@ SOFTWARE.
     <div class="pager" id="pair-pager"><button id="pair-prev">上一页</button><span id="pair-page"></span><button id="pair-next">下一页</button></div>
     <div id="pair-export">
       <p id="pair-export-note" class="note" role="status"></p>
+      <div id="pair-scope" hidden>
+        <p id="pair-scope-note" role="alert"></p>
+        <button id="pair-reselect">返回重选完整材料</button>
+        <label><input id="pair-scope-confirm" type="checkbox" autocomplete="off" disabled> 我已核实上述编号的情况，确认并非只选了新增文件</label>
+      </div>
       <div class="reminder-actions" id="pair-export-actions" hidden>
-        <label><input id="pair-confirm" type="checkbox" autocomplete="off" disabled> 已选完整一批（含原有材料），确认编号列和文件名规则无误</label>
+        <label><input id="pair-confirm" type="checkbox" autocomplete="off" disabled> 已选本轮全部现有材料，确认编号列和文件名规则无误</label>
         <button id="pair-track" disabled>将本批设为对照</button>
         <button id="export-pairs" aria-describedby="pair-export-note" disabled>导出待核清单 CSV</button>
       </div>
@@ -746,10 +756,23 @@ SOFTWARE.
     });
     return {token,column,rule,kinds};
   }
+  function sameScope(base,context,size){
+    return base&&base.token===context.token&&base.column===context.column&&
+      base.rule===context.rule&&base.kinds.length===size;
+  }
+  // Count only on a compatible, assessable full preview. Do not retain
+  // another set of IDs, infer an absence or combine batches.
+  function noLongerSeen(base,report,context){
+    if(batchBlock(report)||!sameScope(base,context,report.people.length))return null;
+    let count=0;
+    for(const [i,person] of report.people.entries()){
+      if(base.kinds[i]!=='none'&&person.kind==='none')count++;
+    }
+    return count;
+  }
   function changes(base,report,context){
     const current=snapshot(report,context);
-    if(!base||base.token!==current.token||base.column!==current.column||
-        base.rule!==current.rule||base.kinds.length!==current.kinds.length){
+    if(!sameScope(base,current,current.kinds.length)){
       throw Error('名单或命名规则已更换，请重新设对照。');
     }
     const result={gained:[],lost:[],changed:[],stable:0};
@@ -762,7 +785,7 @@ SOFTWARE.
     });
     return result;
   }
-  return {inspect,labels,batchBlock,reviewBlock,reviewRows,snapshot,changes};
+  return {inspect,labels,batchBlock,reviewBlock,reviewRows,snapshot,changes,noLongerSeen};
 });
 </script><script>'use strict';
 const $=id=>document.getElementById(id);
@@ -988,6 +1011,9 @@ function forgetPairs(keepBase=false){
   $('pair-preview').hidden=true;$('pair-search').value='';
   for(const id of ['pair-counts','pair-view','pair-rows','pair-total','pair-warning','pair-range'])$(id).replaceChildren();
 }
+function pairContext(){
+  return {token:states.a.token,column:+$('key-a').value,rule:$('materials-rule').value};
+}
 // Only a complete, unfiltered review can produce the two-column report.
 function pairExportState(){
   if(!pairMode()||!pairPreview||!$('materials').open||pairBlock())return {issue:'请重新选择完整一批材料。'};
@@ -1001,7 +1027,9 @@ function pairExportState(){
   if($('pair-view').value!=='people'||$('pair-search').value.trim()){
     return {issue:'操作前请回到「全部编号」并清空搜索，以免混淆范围。',filtered:true};
   }
-  return {count:pairPreview.people.length-pairPreview.counts.both};
+  const unseen=pairBase?RosterPairs.noLongerSeen(pairBase,pairPreview,pairContext()):0;
+  if(unseen===null)return {issue:'名单或命名规则已更换，请重新设对照。'};
+  return {count:pairPreview.people.length-pairPreview.counts.both,unseen};
 }
 function syncPairRound(state){
   $('pair-round').hidden=!pairBase;
@@ -1013,9 +1041,10 @@ function syncPairRound(state){
   if(!pairBase)note.textContent='';
   else if(!pairPreview)note.textContent='已记录 '+pairBase.kinds.length+' 个编号的组合状态。请重选补交后的全部材料，不要只选新增文件。';
   else if(!pairDelta)note.textContent=state.issue?
-    '保留原对照，暂不比较。'+state.issue:'请在下方确认已选完整一批，点击「对比两批」。';
+    '保留原对照，暂不比较。'+state.issue:state.unseen?
+      '请先核对本批材料的选取范围。':'请在下方确认已选完整一批，点击「对比两批」。';
   else note.textContent='相对原对照：补齐 '+pairDelta.gained.length+'，转待核 '+pairDelta.lost.length+
-    '，其他变化 '+pairDelta.changed.length+'，组合类别未变 '+pairDelta.stable+'。';
+    '，其他变化 '+pairDelta.changed.length+'，组合类别未变 '+pairDelta.stable+'。已按你确认的完整批次比较。';
   for(const [key,label] of Object.entries(transitions)){
     const button=$('pair-'+key);
     button.disabled=!pairDelta||!pairDelta[key].length;
@@ -1028,6 +1057,11 @@ function syncPairExport(){
   syncPairRound(state);
   $('pair-confirm').checked=false;
   $('pair-confirm').disabled=!!state.issue;
+  $('pair-scope').hidden=!state.unseen;
+  $('pair-scope-confirm').checked=false;
+  $('pair-scope-confirm').disabled=!state.unseen;
+  $('pair-scope-note').textContent=state.unseen?
+    '有 '+state.unseen+' 个编号在对照批次有材料，本批两种都未见。请先检查是否只选了新增文件或选错文件夹，不能据此认定未交。':'';
   $('export-pairs').disabled=true;
   $('export-pairs').hidden=!state.count;
   $('pair-export-actions').hidden=!!state.issue||(!state.count&&!!pairDelta);
@@ -1037,24 +1071,35 @@ function syncPairExport(){
     '跨全部页，排除「两种各一」。只含编号、待核状态，不含姓名列和文件名。仅供复核，不能认定未交。编号仍可识别个人，请按文本导入。';
   $('export-pairs').textContent='导出待核清单 CSV'+(state.count?'（'+state.count+' 条）':'');
 }
-$('pair-show-all').onclick=()=>{pairView('people');$('pair-confirm').focus();};
-$('pair-confirm').onchange=()=>{
+$('pair-show-all').onclick=()=>{
+  pairView('people');
+  ($('pair-scope').hidden?$('pair-confirm'):$('pair-reselect')).focus();
+};
+$('pair-reselect').onclick=()=>{
+  discardPreview(true);updateReady();
+  $('materials-files').focus();
+  $('materials-rule').scrollIntoView({block:'center'});
+};
+function pairConfirmed(state){
+  return !state.issue&&$('pair-confirm').checked&&(!state.unseen||$('pair-scope-confirm').checked);
+}
+$('pair-confirm').onchange=$('pair-scope-confirm').onchange=()=>{
   const state=pairExportState();
-  const blocked=!!state.issue||!$('pair-confirm').checked;
+  const blocked=!pairConfirmed(state);
   $('export-pairs').disabled=blocked||!state.count;
   $('pair-track').disabled=blocked||!!pairDelta;
 };
 $('export-pairs').onclick=()=>{
   const state=pairExportState();
-  if(state.issue||!state.count||!$('pair-confirm').checked)return;
+  if(!state.count||!pairConfirmed(state))return;
   const lines=RosterPairs.reviewRows(pairPreview).map(row=>row.map(CSVCheck.field).join(','));
   if(lines.length!==state.count+1)return;
   saveLines(lines,'名单对账_双份材料待核.csv');
   syncPairExport();
 };
 $('pair-track').onclick=()=>{
-  if(pairDelta||pairExportState().issue||!$('pair-confirm').checked)return;
-  const context={token:states.a.token,column:+$('key-a').value,rule:$('materials-rule').value};
+  if(pairDelta||!pairConfirmed(pairExportState()))return;
+  const context=pairContext();
   if(!pairBase){
     pairBase=RosterPairs.snapshot(pairPreview,context);
     // Release old filenames immediately, not just when another batch arrives.

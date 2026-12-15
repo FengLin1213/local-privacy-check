@@ -95,10 +95,23 @@
     });
     return {token,column,rule,kinds};
   }
+  function sameScope(base,context,size){
+    return base&&base.token===context.token&&base.column===context.column&&
+      base.rule===context.rule&&base.kinds.length===size;
+  }
+  // Count only on a compatible, assessable full preview. Do not retain
+  // another set of IDs, infer an absence or combine batches.
+  function noLongerSeen(base,report,context){
+    if(batchBlock(report)||!sameScope(base,context,report.people.length))return null;
+    let count=0;
+    for(const [i,person] of report.people.entries()){
+      if(base.kinds[i]!=='none'&&person.kind==='none')count++;
+    }
+    return count;
+  }
   function changes(base,report,context){
     const current=snapshot(report,context);
-    if(!base||base.token!==current.token||base.column!==current.column||
-        base.rule!==current.rule||base.kinds.length!==current.kinds.length){
+    if(!sameScope(base,current,current.kinds.length)){
       throw Error('名单或命名规则已更换，请重新设对照。');
     }
     const result={gained:[],lost:[],changed:[],stable:0};
@@ -111,5 +124,5 @@
     });
     return result;
   }
-  return {inspect,labels,batchBlock,reviewBlock,reviewRows,snapshot,changes};
+  return {inspect,labels,batchBlock,reviewBlock,reviewRows,snapshot,changes,noLongerSeen};
 });

@@ -112,7 +112,7 @@ test('output cannot acquire spreadsheet formulas, duplicate keys or arbitrary te
     assert.throws(()=>reviewRows({...r,people:[{...r.people[0],...entry},r.people[1]]}),/重新核查/);
   }
 });
-const {snapshot,changes}=require('../pairs.js');
+const {snapshot,changes,noLongerSeen}=require('../pairs.js');
 const context={token:17,column:0,rule:'mixed'};
 test('paired snapshot retains only row statuses and context, never old filenames or ID values',()=>{
   const ids=['0007','0876','0900','5192','9823'];
@@ -159,6 +159,29 @@ test('all 25 category transitions are classified once in A order across all page
   assert.deepEqual(r.lost,[15,16,17,19]);
   assert.deepEqual(r.changed,[1,2,4,5,7,9,10,11,14,20,21,22]);
   assert.equal(r.stable,5);
+});
+test('batch scope warning counts disappeared IDs, not documents or previously empty rows',()=>{
+  const ids=['001','002','003','004','005'];
+  const base=snapshot(run(ids,['001.pdf','001.doc','002.pdf','003.docx','004.doc','004.docx']),context);
+  const before=JSON.stringify(base);
+  assert.equal(noLongerSeen(base,run(ids,['005.pdf']),context),4);
+  const left=run(ids,['001.pdf','002.doc','003.docx','004.doc']);
+  assert.equal(noLongerSeen(base,left,context),0);
+  assert.equal(noLongerSeen(base,run(ids,['001.pdf','002.doc']),context),2);
+  assert.equal(JSON.stringify(base),before);
+});
+test('an unassessable preview or a changed scope does not produce a disappearance count',()=>{
+  const ids=['001','002'];
+  const base=snapshot(run(ids,['001.pdf']),context);
+  for(const extra of ['999.pdf','001_第2版.pdf','未编号.docx','001.zip']){
+    assert.equal(noLongerSeen(base,run(ids,['002.pdf',extra],'mixed'),context),null);
+  }
+  const current=run(ids,['002.pdf']);
+  assert.equal(noLongerSeen(base,current,{...context,token:18}),null);
+  assert.equal(noLongerSeen(base,current,{...context,rule:'plain'}),null);
+  assert.equal(noLongerSeen(base,current,{...context,column:1}),null);
+  assert.equal(noLongerSeen(base,run(ids,[]),context),null);
+  assert.equal(noLongerSeen(base,run(['001','002','003'],['002.pdf']),context),null);
 });
 test('the review list is independent of pagination even at the record limit',()=>{
   const ids=Array.from({length:50000},(_,i)=>String(i).padStart(6,'0'));

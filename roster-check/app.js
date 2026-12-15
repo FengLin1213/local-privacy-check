@@ -222,6 +222,9 @@ function forgetPairs(keepBase=false){
   $('pair-preview').hidden=true;$('pair-search').value='';
   for(const id of ['pair-counts','pair-view','pair-rows','pair-total','pair-warning','pair-range'])$(id).replaceChildren();
 }
+function pairContext(){
+  return {token:states.a.token,column:+$('key-a').value,rule:$('materials-rule').value};
+}
 // Only a complete, unfiltered review can produce the two-column report.
 function pairExportState(){
   if(!pairMode()||!pairPreview||!$('materials').open||pairBlock())return {issue:'请重新选择完整一批材料。'};
@@ -235,7 +238,9 @@ function pairExportState(){
   if($('pair-view').value!=='people'||$('pair-search').value.trim()){
     return {issue:'操作前请回到「全部编号」并清空搜索，以免混淆范围。',filtered:true};
   }
-  return {count:pairPreview.people.length-pairPreview.counts.both};
+  const unseen=pairBase?RosterPairs.noLongerSeen(pairBase,pairPreview,pairContext()):0;
+  if(unseen===null)return {issue:'名单或命名规则已更换，请重新设对照。'};
+  return {count:pairPreview.people.length-pairPreview.counts.both,unseen};
 }
 function syncPairRound(state){
   $('pair-round').hidden=!pairBase;
@@ -247,9 +252,10 @@ function syncPairRound(state){
   if(!pairBase)note.textContent='';
   else if(!pairPreview)note.textContent='已记录 '+pairBase.kinds.length+' 个编号的组合状态。请重选补交后的全部材料，不要只选新增文件。';
   else if(!pairDelta)note.textContent=state.issue?
-    '保留原对照，暂不比较。'+state.issue:'请在下方确认已选完整一批，点击「对比两批」。';
+    '保留原对照，暂不比较。'+state.issue:state.unseen?
+      '请先核对本批材料的选取范围。':'请在下方确认已选完整一批，点击「对比两批」。';
   else note.textContent='相对原对照：补齐 '+pairDelta.gained.length+'，转待核 '+pairDelta.lost.length+
-    '，其他变化 '+pairDelta.changed.length+'，组合类别未变 '+pairDelta.stable+'。';
+    '，其他变化 '+pairDelta.changed.length+'，组合类别未变 '+pairDelta.stable+'。已按你确认的完整批次比较。';
   for(const [key,label] of Object.entries(transitions)){
     const button=$('pair-'+key);
     button.disabled=!pairDelta||!pairDelta[key].length;
@@ -262,6 +268,11 @@ function syncPairExport(){
   syncPairRound(state);
   $('pair-confirm').checked=false;
   $('pair-confirm').disabled=!!state.issue;
+  $('pair-scope').hidden=!state.unseen;
+  $('pair-scope-confirm').checked=false;
+  $('pair-scope-confirm').disabled=!state.unseen;
+  $('pair-scope-note').textContent=state.unseen?
+    '有 '+state.unseen+' 个编号在对照批次有材料，本批两种都未见。请先检查是否只选了新增文件或选错文件夹，不能据此认定未交。':'';
   $('export-pairs').disabled=true;
   $('export-pairs').hidden=!state.count;
   $('pair-export-actions').hidden=!!state.issue||(!state.count&&!!pairDelta);
@@ -271,24 +282,35 @@ function syncPairExport(){
     '跨全部页，排除「两种各一」。只含编号、待核状态，不含姓名列和文件名。仅供复核，不能认定未交。编号仍可识别个人，请按文本导入。';
   $('export-pairs').textContent='导出待核清单 CSV'+(state.count?'（'+state.count+' 条）':'');
 }
-$('pair-show-all').onclick=()=>{pairView('people');$('pair-confirm').focus();};
-$('pair-confirm').onchange=()=>{
+$('pair-show-all').onclick=()=>{
+  pairView('people');
+  ($('pair-scope').hidden?$('pair-confirm'):$('pair-reselect')).focus();
+};
+$('pair-reselect').onclick=()=>{
+  discardPreview(true);updateReady();
+  $('materials-files').focus();
+  $('materials-rule').scrollIntoView({block:'center'});
+};
+function pairConfirmed(state){
+  return !state.issue&&$('pair-confirm').checked&&(!state.unseen||$('pair-scope-confirm').checked);
+}
+$('pair-confirm').onchange=$('pair-scope-confirm').onchange=()=>{
   const state=pairExportState();
-  const blocked=!!state.issue||!$('pair-confirm').checked;
+  const blocked=!pairConfirmed(state);
   $('export-pairs').disabled=blocked||!state.count;
   $('pair-track').disabled=blocked||!!pairDelta;
 };
 $('export-pairs').onclick=()=>{
   const state=pairExportState();
-  if(state.issue||!state.count||!$('pair-confirm').checked)return;
+  if(!state.count||!pairConfirmed(state))return;
   const lines=RosterPairs.reviewRows(pairPreview).map(row=>row.map(CSVCheck.field).join(','));
   if(lines.length!==state.count+1)return;
   saveLines(lines,'名单对账_双份材料待核.csv');
   syncPairExport();
 };
 $('pair-track').onclick=()=>{
-  if(pairDelta||pairExportState().issue||!$('pair-confirm').checked)return;
-  const context={token:states.a.token,column:+$('key-a').value,rule:$('materials-rule').value};
+  if(pairDelta||!pairConfirmed(pairExportState()))return;
+  const context=pairContext();
   if(!pairBase){
     pairBase=RosterPairs.snapshot(pairPreview,context);
     // Release old filenames immediately, not just when another batch arrives.

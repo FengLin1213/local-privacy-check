@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
 <link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="filenames.js"></script><script defer src="pairs.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.9.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.9.1</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -73,8 +73,13 @@
     <div class="pager" id="pair-pager"><button id="pair-prev">上一页</button><span id="pair-page"></span><button id="pair-next">下一页</button></div>
     <div id="pair-export">
       <p id="pair-export-note" class="note" role="status"></p>
+      <div id="pair-scope" hidden>
+        <p id="pair-scope-note" role="alert"></p>
+        <button id="pair-reselect">返回重选完整材料</button>
+        <label><input id="pair-scope-confirm" type="checkbox" autocomplete="off" disabled> 我已核实上述编号的情况，确认并非只选了新增文件</label>
+      </div>
       <div class="reminder-actions" id="pair-export-actions" hidden>
-        <label><input id="pair-confirm" type="checkbox" autocomplete="off" disabled> 已选完整一批（含原有材料），确认编号列和文件名规则无误</label>
+        <label><input id="pair-confirm" type="checkbox" autocomplete="off" disabled> 已选本轮全部现有材料，确认编号列和文件名规则无误</label>
         <button id="pair-track" disabled>将本批设为对照</button>
         <button id="export-pairs" aria-describedby="pair-export-note" disabled>导出待核清单 CSV</button>
       </div>
