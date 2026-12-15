@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
 <link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="filenames.js"></script><script defer src="pairs.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.5.1</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.6.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -52,6 +52,14 @@
     <p id="pair-range" class="note" aria-live="polite"></p>
     <ol id="pair-rows" aria-label="核查明细"></ol>
     <div class="pager" id="pair-pager"><button id="pair-prev">上一页</button><span id="pair-page"></span><button id="pair-next">下一页</button></div>
+    <div id="pair-export">
+      <p id="pair-export-note" class="note" role="status"></p>
+      <div class="reminder-actions" id="pair-export-actions" hidden>
+        <label><input id="pair-confirm" type="checkbox" autocomplete="off" disabled> 已选完整一批，确认编号列和文件名规则无误</label>
+        <button id="export-pairs" aria-describedby="pair-export-note" disabled>导出待核清单 CSV</button>
+      </div>
+      <button id="pair-show-all" hidden>查看全部编号</button>
+    </div>
     <button id="pair-close">退出双份核查，清除预览</button>
   </section>
   <section id="materials-preview" hidden aria-labelledby="materials-heading">

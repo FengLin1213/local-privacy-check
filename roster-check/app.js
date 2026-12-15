@@ -179,7 +179,7 @@ $('export-changes').onclick=exportChanges;
 // The paired check only reads A's chosen ID column and parsed filename metadata.
 // It never creates B rows. All ordinary CSV actions are suspended in this mode.
 let pairPreview=null,pairPage=0;
-const pairKinds={none:'两种都未见',pdfOnly:'仅见 PDF',wordOnly:'仅见 Word',both:'两种各一',multiple:'同类多份',unknown:'其他类型待核'};
+const pairKinds=RosterPairs.labels;
 const pairReasons={ambiguous:'编号歧义',invalid:'无有效编号',unknown:'未知后缀',outside:'名单外',duplicateA:'A 表重号'};
 // The tutorial runs the same parser with fixed strings. It has no access to
 // the current selection, A/B tables, export methods or real files.
@@ -214,10 +214,49 @@ function pairBlock(){
   return '';
 }
 function forgetPairs(){
-  pairPreview=null;pairPage=0;
+  pairPreview=null;pairPage=0;syncPairExport();
   $('pair-preview').hidden=true;$('pair-search').value='';
   for(const id of ['pair-counts','pair-view','pair-rows','pair-total','pair-warning','pair-range'])$(id).replaceChildren();
 }
+// Only a complete, unfiltered review can produce the two-column report.
+function pairExportState(){
+  if(!pairMode()||!pairPreview||!$('materials').open||pairBlock())return {issue:'请重新选择完整一批材料。'};
+  const {head,ragged}=states.a.table;
+  const title=head[+$('key-a').value].trim().toLowerCase();
+  if(ragged||head.filter(h=>h.trim().toLowerCase()===title).length!==1){
+    return {issue:'请先修正 A 表列数不齐或编号列表头重复的问题。'};
+  }
+  const issue=RosterPairs.reviewBlock(pairPreview);
+  if(issue)return {issue};
+  if($('pair-view').value!=='people'||$('pair-search').value.trim()){
+    return {issue:'导出前请回到「全部编号」并清空搜索，以免混淆范围。',filtered:true};
+  }
+  return {count:pairPreview.people.length-pairPreview.counts.both};
+}
+function syncPairExport(){
+  const state=pairExportState();
+  $('pair-confirm').checked=false;
+  $('pair-confirm').disabled=!!state.issue;
+  $('export-pairs').disabled=true;
+  $('pair-export-actions').hidden=!!state.issue;
+  $('pair-show-all').hidden=!state.filtered;
+  $('pair-export-note').textContent=!pairPreview?'':state.issue?
+    '待核清单：'+state.issue:
+    '跨全部页，排除「两种各一」。只含编号、待核状态，不含姓名列和文件名。仅供复核，不能认定未交。编号仍可识别个人，请按文本导入。';
+  $('export-pairs').textContent='导出待核清单 CSV'+(state.count?'（'+state.count+' 条）':'');
+}
+$('pair-show-all').onclick=()=>{pairView('people');$('pair-confirm').focus();};
+$('pair-confirm').onchange=()=>{
+  $('export-pairs').disabled=!!pairExportState().issue||!$('pair-confirm').checked;
+};
+$('export-pairs').onclick=()=>{
+  const state=pairExportState();
+  if(state.issue||!$('pair-confirm').checked)return;
+  const lines=RosterPairs.reviewRows(pairPreview).map(row=>row.map(CSVCheck.field).join(','));
+  if(lines.length!==state.count+1)return;
+  saveLines(lines,'名单对账_双份材料待核.csv');
+  syncPairExport();
+};
 function setMaterialMode(){
   discardPreview();showReminder();updateReady();
   $('materials-rule').focus();
@@ -225,7 +264,7 @@ function setMaterialMode(){
 $('mode-list').onchange=$('mode-pairs').onchange=setMaterialMode;
 function pairView(kind,search=''){
   $('pair-view').value=kind;$('pair-search').value=search;
-  pairPage=0;drawPairs();
+  pairPage=0;drawPairs();syncPairExport();
 }
 function drawPairs(){
   if(!pairPreview)return;
@@ -294,7 +333,7 @@ function previewPairs(names){
   pairView(report.canAssess?'people':'problems');
 }
 $('pair-view').onchange=()=>pairView($('pair-view').value);
-$('pair-search').oninput=()=>{pairPage=0;drawPairs();};
+$('pair-search').oninput=()=>{pairPage=0;drawPairs();syncPairExport();};
 $('pair-prev').onclick=()=>{pairPage--;drawPairs();};
 $('pair-next').onclick=()=>{pairPage++;drawPairs();};
 $('pair-close').onclick=()=>{
@@ -498,7 +537,7 @@ function parseSide(side){
     if(!rows.length||!rows[0].some(v=>v.trim()))throw Error('第一条记录必须是表头。');
     const [head,...records]=rows;
     const bad=records.filter(r=>r.length!==head.length).length;
-    s.table={head,records};
+    s.table={head,records,ragged:bad>0};
     selectColumns(side,head,prev);
     note.textContent=records.length+' 条记录 · '+head.length+' 列'+(s.encoding?' · '+s.encoding:'')+(bad?' · '+bad+' 条列数不一致，短行空键会单独列出':'');
   }catch(e){selectColumns(side,[]);note.classList.add('error');note.textContent=e.message;}
@@ -654,7 +693,11 @@ function exportCSV(currentOnly){
   downloadLines(lines,currentOnly?'名单对账_'+categories[tab]+'.csv':'名单对账_差异.csv');
 }
 function downloadLines(lines,filename){
-  if(pairMode()||lines.length===1)return;
+  if(pairMode())return;
+  saveLines(lines,filename);
+}
+function saveLines(lines,filename){
+  if(lines.length<=1)return;
   const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
   const a=add('a',null,document.body);a.href=url;a.download=filename;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

@@ -71,3 +71,39 @@ test('no absence assessment for a mismatched rule, off-list forms or unsupported
   assert.equal(corrected.canAssess,true);
   assert.equal(corrected.counts.both,2);
 });
+
+const {reviewRows,reviewBlock}=require('../pairs.js');
+test('review list includes only unique numeric IDs and fixed statuses in A order',()=>{
+  const report=run(['001','000','01','1','6'],['000_甲.pdf','01_乙.doc','1_丙.docx','1_丙.pdf','6_丁.doc','6_戊.docx'],'prefix');
+  Object.defineProperty(report,'files',{get(){throw Error('file access');}});
+  assert.equal(reviewBlock(report),'');
+  assert.deepEqual(reviewRows(report),[
+    ['编号','待核状态（仅按文件名）'],['001','两种都未见'],['000','仅见 PDF'],['01','仅见 Word'],['6','同类多份']
+  ]);
+});
+test('a problem anywhere in a batch blocks the full review list',()=>{
+  for(const extra of ['=error.pdf','无编号.pdf','002_第2版.pdf','999_甲.pdf','002_扫描.png']){
+    const r=run(['001','002'],['001_报告.pdf',extra],'prefix');
+    assert(r.canAssess);
+    assert.throws(()=>reviewRows(r),/问题文件/);
+  }
+  for(const bad of ['001','', '=1+2','@ABC','1234567890'.repeat(5)]){
+    const r=run(['001','002',bad],['002.pdf']);
+    assert.throws(()=>reviewRows(r),/异常行/);
+  }
+  assert.throws(()=>reviewRows(run(['001'],['001.pdf','001.doc'])),/无需导出/);
+  assert.throws(()=>reviewRows(run(['001'],['未识别.pdf'])),/命名规则/);
+});
+test('output cannot acquire spreadsheet formulas, duplicate keys or arbitrary text through a malformed record',()=>{
+  const r=run(['001','002'],['002.docx']);
+  for(const entry of [{id:'=A1'},{id:'002'},{id:'1'.repeat(49)},{id:1},{kind:'=HYPERLINK()'},{kind:'constructor'},{kind:'unknown'}]){
+    assert.throws(()=>reviewRows({...r,people:[{...r.people[0],...entry},r.people[1]]}),/重新核查/);
+  }
+});
+test('the review list is independent of pagination even at the record limit',()=>{
+  const ids=Array.from({length:50000},(_,i)=>String(i).padStart(6,'0'));
+  const rows=reviewRows(run(ids,['000000.pdf','000000.doc','049999.pdf']));
+  assert.equal(rows.length,50000);
+  assert.deepEqual(rows[1],['000001','两种都未见']);
+  assert.deepEqual(rows.at(-1),['049999','仅见 PDF']);
+});

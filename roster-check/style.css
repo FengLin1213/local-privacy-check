@@ -79,8 +79,8 @@ details div{white-space:pre-wrap}
 #reminder .note{margin:3px 0 9px}
 .reminder-actions{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;align-items:center}
 .reminder-actions label{display:flex;align-items:center;gap:6px;font-size:.8rem}
-#reminder-confirm{flex:none;width:17px;height:17px;margin:0;accent-color:var(--blue)}
-@media(max-width:540px){#export-reminder{width:100%}}
+#reminder-confirm,#pair-confirm{flex:none;width:17px;height:17px;margin:0;accent-color:var(--blue)}
+@media(max-width:540px){#export-reminder,#export-pairs{width:100%}}
 
 #materials{padding:10px 16px;margin-top:14px;font-size:.89rem}
 #materials summary{font-weight:650}
@@ -133,6 +133,9 @@ details div{white-space:pre-wrap}
 #pair-rows small{display:block;color:var(--muted)}
 #pair-rows button{font-size:.79rem;margin-left:7px;padding:4px 7px}
 #pair-rows b{font-weight:600;color:var(--navy)}
+#pair-export{margin-top:12px;padding:10px 12px;font-size:.84rem;border-radius:8px;background:var(--soft)}
+#pair-export-note{margin:0}
+#pair-export-actions,#pair-show-all{margin-top:8px}
 #pair-close{margin-top:10px;font-size:.83rem}
 @media(max-width:650px){
   #pair-rows li{grid-template-columns:minmax(0,1fr);gap:4px}

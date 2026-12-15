@@ -52,5 +52,30 @@
     const canAssess=people.some(p=>p.pdf>0||p.word>0);
     return {people,counts,aIssues,files,warnings,canAssess,problems:files.filter(f=>f.issues.length)};
   }
-  return {inspect};
+  const labels=Object.freeze({
+    none:'两种都未见',pdfOnly:'仅见 PDF',wordOnly:'仅见 Word',
+    both:'两种各一',multiple:'同类多份',unknown:'其他类型待核'
+  });
+  // A single unresolved filename can change a "not seen" result for someone
+  // else. Do not partially export a batch or assume a complete submission.
+  function reviewBlock(report){
+    if(!report?.canAssess)return '请先核对命名规则和编号。';
+    if(report.aIssues.length||report.problems.length)return '请先处理 A 表异常行和问题文件，再重选完整一批。';
+    if(report.counts.both===report.people.length)return '全部编号均为两种各一，无需导出。';
+    return '';
+  }
+  function reviewRows(report){
+    const issue=reviewBlock(report);
+    if(issue)throw Error(issue);
+    const result=[['编号','待核状态（仅按文件名）']];
+    const seen=new Set();
+    for(const {id,kind} of report.people){
+      if(typeof id!=='string'||!numeric.test(id)||seen.has(id)||
+          !Object.hasOwn(labels,kind)||kind==='unknown')throw Error('请重新核查材料。');
+      seen.add(id);
+      if(kind!=='both')result.push([id,labels[kind]]);
+    }
+    return result;
+  }
+  return {inspect,labels,reviewBlock,reviewRows};
 });

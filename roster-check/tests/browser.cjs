@@ -572,6 +572,75 @@ async function checkPairs(p) {
   console.log('paired review and mode compatibility: '+(audit.names-start)+' names, no file content/storage access');
 }
 
+async function checkPairExport(p) {
+  const ids=Array.from({length:45},(_,i)=>String(i).padStart(3,'0'));
+  const a=['编号,姓名',...ids.map(id=>id+',=SYNTHETIC()')].join('\n');
+  const files=['000_合成.pdf','000_合成.docx','001_甲.pdf','002_乙.doc','003_甲.doc','003_乙.docx'];
+  const auditStart=await p.evaluate(()=>window.materialAudit.names);
+  await paste(p,'#text-a',a);
+  await p.click('#materials summary');await p.check('#mode-pairs');
+  await p.selectOption('#materials-rule','prefix');
+  await p.waitForSelector('#materials-files:enabled',{state:'attached'});
+  await chooseMaterials(p,files);
+  assert(await p.isDisabled('#export-pairs'));
+  assert.match(await p.textContent('#export-pairs'),/44 条/);
+  await p.check('#pair-confirm');
+  await p.click('#pair-next');
+  assert.equal(await p.textContent('#pair-page'),'2 / 3');
+  const lines=['"编号","待核状态（仅按文件名）"','"001","仅见 PDF"','"002","仅见 Word"','"003","同类多份"',
+    ...ids.slice(4).map(id=>'"'+id+'","两种都未见"')];
+  const size=await expectDownloadBytes(p,'#export-pairs',lines,'名单对账_双份材料待核.csv');
+  assert(!(await p.isChecked('#pair-confirm')) && await p.isDisabled('#export-pairs'));
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.check('#pair-confirm');
+  await p.fill('#pair-search','002');
+  assert(await p.isDisabled('#export-pairs') && await p.isHidden('#pair-confirm'));
+  await p.click('#pair-show-all');
+  assert.equal(await p.inputValue('#pair-search'),'');
+  assert(await p.isDisabled('#export-pairs'));
+  await p.check('#pair-confirm');
+  await p.click('#pair-counts [data-kind="multiple"]');
+  assert(await p.isDisabled('#export-pairs'));
+  await p.click('#pair-show-all');
+  await p.check('#pair-confirm');
+  await chooseMaterials(p,[...files,'002_第2版.pdf']);
+  assert.match(await p.textContent('#pair-export-note'),/问题文件/);
+  assert(await p.isDisabled('#export-pairs') && !(await p.isChecked('#pair-confirm')));
+  await chooseMaterials(p,files);
+  assert(await p.isDisabled('#export-pairs'));
+  await p.check('#pair-confirm');
+  await p.selectOption('#materials-rule','plain');
+  assert(await p.isDisabled('#export-pairs'));
+  await p.selectOption('#materials-rule','prefix');
+  assert(await p.isDisabled('#export-pairs'));
+  await p.check('#pair-confirm');
+  await paste(p,'#text-a',a+'\n045');
+  assert(await p.isHidden('#pair-preview') && await p.isDisabled('#export-pairs'));
+  await p.waitForSelector('#materials-files:enabled',{state:'attached'});
+  await chooseMaterials(p,files);
+  assert.match(await p.textContent('#pair-export-note'),/列数不齐/);
+  assert(await p.isDisabled('#export-pairs'));
+  await paste(p,'#text-a','编号,编号\n000,111\n001,222');
+  await p.waitForSelector('#materials-files:enabled',{state:'attached'});
+  await chooseMaterials(p,['000_甲.pdf']);
+  assert.match(await p.textContent('#pair-export-note'),/表头重复/);
+  assert(await p.isDisabled('#export-pairs'));
+  await paste(p,'#text-a','编号\n000');
+  await p.waitForSelector('#materials-files:enabled',{state:'attached'});
+  await chooseMaterials(p,files.slice(0,2));
+  assert.match(await p.textContent('#pair-export-note'),/无需导出/);
+  assert(await p.isDisabled('#export-pairs'));
+  assert.equal(await p.inputValue('#text-b'),'');
+  await p.click('#pair-close');
+  assert(await p.isDisabled('#export-pairs'));
+  await p.click('#reset');
+  const audit=await p.evaluate(()=>window.materialAudit);
+  assert.equal(audit.names-auditStart,files.length*4+4);
+  assert.deepEqual(audit.forbidden,[]);
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  console.log('paired review CSV: 44 IDs, '+size+' bytes; scope, privacy and stale-result checks OK');
+}
+
 async function checkLimit(p) {
   const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
   for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
@@ -615,6 +684,7 @@ async function checkLimit(p) {
       await checkReliability(p);
       await checkMaterials(p);
       await checkPairs(p);
+      await checkPairExport(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');
       await p.close();
