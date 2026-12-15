@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
 <link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="filenames.js"></script><script defer src="pairs.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.6.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.7.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -31,6 +31,7 @@
         <option value="">请选择规则</option>
         <option value="prefix">编号_说明.扩展名（001_作业.pdf）</option>
         <option value="plain">编号.扩展名（001.pdf）</option>
+        <option value="mixed">混合（001.pdf 和 001_报告.docx）</option>
       </select>
     </label>
     <label>2. 批量选择材料文件
@@ -133,7 +134,7 @@
 <dialog id="pair-guide" aria-labelledby="guide-heading">
   <p class="eyebrow">独立练习 · 虚构文件名</p>
   <h2 id="guide-heading">同一编号，怎样才算两种各一？</h2>
-  <p>这里用「编号_说明.扩展名」。如果文件叫 001.pdf，请选「编号.扩展名」。只看后缀，不能验证内容。</p>
+  <p>这里用「编号_说明.扩展名」。文件叫 001.pdf 时选「编号.扩展名」；两种写法都有时选「混合」。只看后缀，不能验证内容。</p>
   <ol id="guide-rows"></ol>
   <p id="guide-note" role="status"></p>
   <p class="note">实际处理时先核实归属，再给文件副本改名，重选完整一批。练习不接触原件或当前名单。</p>

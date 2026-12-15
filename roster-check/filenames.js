@@ -20,7 +20,9 @@
     const stem=match[1];
     if((stem.match(/\p{N}+/gu)||[]).length>1)return {...row,kind:'ambiguous'};
     let id;
-    if(rule==='plain')id=stem;
+    // Mixed is the exact union of the two explicit rules, not a fallback
+    // search for a number anywhere in the filename.
+    if(rule==='plain'||(rule==='mixed'&&!stem.includes('_')))id=stem;
     else {
       const split=stem.indexOf('_');
       if(split<1||!stem.slice(split+1).trim())return row;
@@ -30,7 +32,7 @@
     return {name,id,kind:'single'};
   }
   function analyze(names,rule) {
-    if(!['prefix','plain'].includes(rule))throw Error('请先选择一种文件名规则。');
+    if(!['prefix','plain','mixed'].includes(rule))throw Error('请先选择一种文件名规则。');
     if(names.length>maxFiles)throw Error('一次最多选择 5 万个文件。');
     const rows=names.map(name=>classify(name,rule));
     const byId=new Map(),counts={single:0,duplicate:0,ambiguous:0,invalid:0};
@@ -40,7 +42,13 @@
       counts[row.kind]++;
     }
     const duplicateIds=Array.from(byId.values()).filter(n=>n>1).length;
-    return {rows,counts,duplicateIds,accepted:counts.single+counts.duplicate,skipped:counts.ambiguous+counts.invalid};
+    const accepted=counts.single+counts.duplicate;
+    const preview={rows,counts,duplicateIds,accepted,skipped:counts.ambiguous+counts.invalid};
+    if(rule==='mixed'){
+      const prefix=rows.reduce((n,r)=>r.id&&r.name.includes('_')?n+1:n,0);
+      preview.patterns={plain:accepted-prefix,prefix};
+    }
+    return preview;
   }
   function buildTable(preview) {
     const ids=preview.rows.filter(r=>r.kind==='single'||r.kind==='duplicate').map(r=>r.id);

@@ -35,6 +35,29 @@ test('plain mode accepts a numeric stem only and keeps all duplicate rows',()=>{
   assert.equal(result.duplicateIds,1);
   assert.equal(buildTable(result),'编号\n001\n001\n001\n003');
 });
+test('mixed is opt-in, preserves each file, and reports each recognized pattern separately',()=>{
+  const files=['001.pdf','001_报告.docx','01_甲.mp4','1.7z','01_第2版.doc','未命名.docx'];
+  const mixed=analyze(files,'mixed');
+  assert.deepEqual(mixed.patterns,{plain:2,prefix:2});
+  assert.deepEqual(mixed.counts,{single:2,duplicate:2,ambiguous:1,invalid:1});
+  assert.equal(buildTable(mixed),'编号\n001\n001\n01\n1');
+  assert.equal(buildTable(analyze(files,'plain')),'编号\n001\n1');
+  assert.equal(buildTable(analyze(files,'prefix')),'编号\n001\n01');
+});
+test('mixed accepts exactly the two strict filename patterns and never guesses ambiguous IDs',()=>{
+  const stems=['0','001','1'.repeat(48),'1'.repeat(49),'１２','004_','005_  ','006__甲',
+    '007_稿件','008＿稿件','009-稿件','A010','011_第2版','012_第２版','013 (1)',
+    '014_报告.修订','015 甲','@016','=017','018\u202E_稿件','019/a','..\\020','021.pdf',''];
+  const files=stems.flatMap(stem=>['.pdf','.dOCx','.mp4','.7z','.',''].map(ext=>stem+ext));
+  const strict=analyze(files,'plain').rows,annotated=analyze(files,'prefix').rows;
+  const mixed=analyze(files,'mixed');
+  mixed.rows.forEach((row,i)=>{
+    assert.equal(row.id,strict[i].id||annotated[i].id,row.name);
+    if(!row.id)assert.equal(row.kind,strict[i].kind,row.name);
+  });
+  assert.equal(mixed.patterns.plain+mixed.patterns.prefix,mixed.accepted);
+  assert.equal(analyze(['001_第２版.docx'],'mixed').counts.ambiguous,1);
+});
 test('generated B contains no names and never launders repeats into a valid match',()=>{
   const names=['001_甲.pdf','001_重复.png','002_乙.docx','003_双号4.pdf','未识别.zip'];
   const preview=analyze(names,'prefix'),b=parse(buildTable(preview)).slice(1);

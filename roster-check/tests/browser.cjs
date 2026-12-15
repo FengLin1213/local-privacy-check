@@ -641,6 +641,58 @@ async function checkPairExport(p) {
   console.log('paired review CSV: 44 IDs, '+size+' bytes; scope, privacy and stale-result checks OK');
 }
 
+async function checkMixed(p){
+  const start=await p.evaluate(()=>window.materialAudit.names);
+  const files=['001.pdf','001_报告.docx','01.doc','1_说明.pdf','002_初稿.docx','002.doc'];
+  await paste(p,'#text-a','编号,姓名\n001,甲\n01,乙\n1,丙\n002,丁\n003,戊');
+  await p.click('#materials summary');
+  assert.equal(await p.inputValue('#materials-rule'),'');
+  assert(await p.isDisabled('#materials-files'));
+  await p.selectOption('#materials-rule','plain');
+  await chooseMaterials(p,files);
+  assert.match(await p.textContent('#materials-count'),/未识别 3 个/);
+  await p.check('#materials-verified');
+  await p.selectOption('#materials-rule','mixed');
+  assert(await p.isDisabled('#materials-apply') && !(await p.isChecked('#materials-verified')));
+  assert.match(await p.textContent('#materials-count'),/重复编号 2 组.*纯编号 3 个，编号带说明 3 个/);
+  await p.check('#materials-verified');
+  await p.click('#materials-apply');
+  const generated='编号\n001\n001\n01\n1\n002\n002';
+  assert.equal(await p.inputValue('#text-b'),generated);
+  await p.click('#compare');
+  assert.deepEqual(await p.locator('#filters b').allTextContents(),['2','1','0','2','0']);
+
+  await p.click('#materials summary');
+  await p.check('#mode-pairs');
+  assert.equal(await p.inputValue('#materials-rule'),'');
+  await p.selectOption('#materials-rule','mixed');
+  await chooseMaterials(p,files);
+  assert.deepEqual(await p.locator('#pair-counts b').allTextContents(),['1','1','1','1','1','0']);
+  assert.match(await p.textContent('#pair-total'),/纯编号 3 个，编号带说明 3 个/);
+  await p.check('#pair-confirm');
+  await p.selectOption('#materials-rule','prefix');
+  assert(await p.isDisabled('#export-pairs') && !(await p.isChecked('#pair-confirm')));
+  assert.match(await p.textContent('#pair-warning'),/问题文件 3 个/);
+  await p.selectOption('#materials-rule','mixed');
+  assert(await p.isDisabled('#export-pairs') && !(await p.isChecked('#pair-confirm')));
+  await p.check('#pair-confirm');
+  const lines=['"编号","待核状态（仅按文件名）"','"01","仅见 Word"','"1","仅见 PDF"','"002","同类多份"','"003","两种都未见"'];
+  await expectDownloadBytes(p,'#export-pairs',lines,'名单对账_双份材料待核.csv');
+  await p.check('#pair-confirm');
+  await chooseMaterials(p,[...files,'003_第2版.docx']);
+  assert.match(await p.textContent('#pair-warning'),/编号歧义 1/);
+  assert(await p.isDisabled('#export-pairs') && !(await p.isChecked('#pair-confirm')));
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.click('#pair-close');
+  assert.equal(await p.inputValue('#text-b'),generated);
+  await p.click('#reset');
+  const audit=await p.evaluate(()=>window.materialAudit);
+  assert.equal(audit.names-start,3*files.length+1);
+  assert.deepEqual(audit.forbidden,[]);
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  console.log('mixed filenames: '+(audit.names-start)+' name reads, B-table repeats, paired CSV, consent reset OK');
+}
+
 async function checkLimit(p) {
   const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
   for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
@@ -685,6 +737,7 @@ async function checkLimit(p) {
       await checkMaterials(p);
       await checkPairs(p);
       await checkPairExport(p);
+      await checkMixed(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');
       await p.close();

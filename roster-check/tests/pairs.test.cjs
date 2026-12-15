@@ -73,6 +73,18 @@ test('no absence assessment for a mismatched rule, off-list forms or unsupported
 });
 
 const {reviewRows,reviewBlock}=require('../pairs.js');
+test('mixed names pair only for an exact ID and never turn extra versions into a clean pair',()=>{
+  const ids=['001','01','1','002','003'];
+  const files=['001.pdf','001_报告.DOCX','01.doc','1_正文.pdf','002.doc','002_说明.docx'];
+  const report=run(ids,files,'mixed');
+  assert.deepEqual(types(report),['both','wordOnly','pdfOnly','multiple','none']);
+  assert.deepEqual(reviewRows(report).slice(1),[
+    ['01','仅见 Word'],['1','仅见 PDF'],['002','同类多份'],['003','两种都未见']
+  ]);
+  for(const extra of ['003-报告.pdf','003_第2版.docx','003 (1).pdf','003.zip','999_甲.pdf']){
+    assert.throws(()=>reviewRows(run(ids,[...files,extra],'mixed')),/问题文件/);
+  }
+});
 test('review list includes only unique numeric IDs and fixed statuses in A order',()=>{
   const report=run(['001','000','01','1','6'],['000_甲.pdf','01_乙.doc','1_丙.docx','1_丙.pdf','6_丁.doc','6_戊.docx'],'prefix');
   Object.defineProperty(report,'files',{get(){throw Error('file access');}});

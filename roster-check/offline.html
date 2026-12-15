@@ -179,7 +179,7 @@ SOFTWARE.
 
 -->
 </head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.6.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.7.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -209,6 +209,7 @@ SOFTWARE.
         <option value="">请选择规则</option>
         <option value="prefix">编号_说明.扩展名（001_作业.pdf）</option>
         <option value="plain">编号.扩展名（001.pdf）</option>
+        <option value="mixed">混合（001.pdf 和 001_报告.docx）</option>
       </select>
     </label>
     <label>2. 批量选择材料文件
@@ -311,7 +312,7 @@ SOFTWARE.
 <dialog id="pair-guide" aria-labelledby="guide-heading">
   <p class="eyebrow">独立练习 · 虚构文件名</p>
   <h2 id="guide-heading">同一编号，怎样才算两种各一？</h2>
-  <p>这里用「编号_说明.扩展名」。如果文件叫 001.pdf，请选「编号.扩展名」。只看后缀，不能验证内容。</p>
+  <p>这里用「编号_说明.扩展名」。文件叫 001.pdf 时选「编号.扩展名」；两种写法都有时选「混合」。只看后缀，不能验证内容。</p>
   <ol id="guide-rows"></ol>
   <p id="guide-note" role="status"></p>
   <p class="note">实际处理时先核实归属，再给文件副本改名，重选完整一批。练习不接触原件或当前名单。</p>
@@ -583,7 +584,9 @@ SOFTWARE.
     const stem=match[1];
     if((stem.match(/\p{N}+/gu)||[]).length>1)return {...row,kind:'ambiguous'};
     let id;
-    if(rule==='plain')id=stem;
+    // Mixed is the exact union of the two explicit rules, not a fallback
+    // search for a number anywhere in the filename.
+    if(rule==='plain'||(rule==='mixed'&&!stem.includes('_')))id=stem;
     else {
       const split=stem.indexOf('_');
       if(split<1||!stem.slice(split+1).trim())return row;
@@ -593,7 +596,7 @@ SOFTWARE.
     return {name,id,kind:'single'};
   }
   function analyze(names,rule) {
-    if(!['prefix','plain'].includes(rule))throw Error('请先选择一种文件名规则。');
+    if(!['prefix','plain','mixed'].includes(rule))throw Error('请先选择一种文件名规则。');
     if(names.length>maxFiles)throw Error('一次最多选择 5 万个文件。');
     const rows=names.map(name=>classify(name,rule));
     const byId=new Map(),counts={single:0,duplicate:0,ambiguous:0,invalid:0};
@@ -603,7 +606,13 @@ SOFTWARE.
       counts[row.kind]++;
     }
     const duplicateIds=Array.from(byId.values()).filter(n=>n>1).length;
-    return {rows,counts,duplicateIds,accepted:counts.single+counts.duplicate,skipped:counts.ambiguous+counts.invalid};
+    const accepted=counts.single+counts.duplicate;
+    const preview={rows,counts,duplicateIds,accepted,skipped:counts.ambiguous+counts.invalid};
+    if(rule==='mixed'){
+      const prefix=rows.reduce((n,r)=>r.id&&r.name.includes('_')?n+1:n,0);
+      preview.patterns={plain:accepted-prefix,prefix};
+    }
+    return preview;
   }
   function buildTable(preview) {
     const ids=preview.rows.filter(r=>r.kind==='single'||r.kind==='duplicate').map(r=>r.id);
@@ -997,6 +1006,11 @@ function drawPairs(){
     }
   }
 }
+function mixedSummary(preview){
+  if(!preview.patterns)return '';
+  const {plain,prefix}=preview.patterns;
+  return '按文件名识别：纯编号 '+plain+' 个，编号带说明 '+prefix+' 个。';
+}
 function previewPairs(names){
   if(pairBlock())return;
   const parsed=RosterNames.analyze(names,$('materials-rule').value);
@@ -1009,7 +1023,7 @@ function previewPairs(names){
   $('pair-stop').textContent=report.canAssess?'':'没有 PDF 或 Word 能对应 A 表的唯一编号，暂不列缺件名单。请检查文件名规则、后缀及 A 表编号，切换规则可立即重算。';
   $('pair-counts').hidden=!report.canAssess;
   $('pair-total').textContent='核查 A 表 '+people.length+' 个唯一数字编号 · 选中 '+files.length+' 个文件。'+
-    (counts.multiple?'同类多份请核查版本，不自动选取最新文件。':'');
+    mixedSummary(parsed)+(counts.multiple?'同类多份请核查版本，不自动选取最新文件。':'');
   $('pair-warning').textContent=problems.length||aIssues.length?
     'A 表排除 '+aIssues.length+' 行。问题文件 '+problems.length+' 个：编号歧义 '+w.ambiguous+'、无有效编号 '+w.invalid+
     '、未知后缀 '+w.unknown+'、名单外 '+w.outside+'、A 表重号 '+w.duplicateA+'（原因可重叠）。请先人工核对，不能直接认定未交。':'';
@@ -1098,7 +1112,7 @@ function previewFiles(names){
   $('materials-error').textContent='';
   $('materials-preview').hidden=false;
   $('materials-count').textContent='选中 '+rows.length+' 个文件。单一编号 '+counts.single+' 个，重复编号 '+duplicateIds+
-    ' 组（'+counts.duplicate+' 个文件），歧义 '+counts.ambiguous+' 个，未识别 '+counts.invalid+' 个。';
+    ' 组（'+counts.duplicate+' 个文件），歧义 '+counts.ambiguous+' 个，未识别 '+counts.invalid+' 个。'+mixedSummary(preview);
   $('materials-consent').textContent='我已核对全部预览，确认'+($('text-b').value?'覆盖现有 B 表':'写入 B 表')+
     '。重复编号逐条保留'+(skipped?'，不计入 '+skipped+' 个歧义或未识别文件':'')+'。';
   $('materials-apply').textContent='确认生成 B 表（'+accepted+' 行）';

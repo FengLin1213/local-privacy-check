@@ -301,6 +301,11 @@ function drawPairs(){
     }
   }
 }
+function mixedSummary(preview){
+  if(!preview.patterns)return '';
+  const {plain,prefix}=preview.patterns;
+  return '按文件名识别：纯编号 '+plain+' 个，编号带说明 '+prefix+' 个。';
+}
 function previewPairs(names){
   if(pairBlock())return;
   const parsed=RosterNames.analyze(names,$('materials-rule').value);
@@ -313,7 +318,7 @@ function previewPairs(names){
   $('pair-stop').textContent=report.canAssess?'':'没有 PDF 或 Word 能对应 A 表的唯一编号，暂不列缺件名单。请检查文件名规则、后缀及 A 表编号，切换规则可立即重算。';
   $('pair-counts').hidden=!report.canAssess;
   $('pair-total').textContent='核查 A 表 '+people.length+' 个唯一数字编号 · 选中 '+files.length+' 个文件。'+
-    (counts.multiple?'同类多份请核查版本，不自动选取最新文件。':'');
+    mixedSummary(parsed)+(counts.multiple?'同类多份请核查版本，不自动选取最新文件。':'');
   $('pair-warning').textContent=problems.length||aIssues.length?
     'A 表排除 '+aIssues.length+' 行。问题文件 '+problems.length+' 个：编号歧义 '+w.ambiguous+'、无有效编号 '+w.invalid+
     '、未知后缀 '+w.unknown+'、名单外 '+w.outside+'、A 表重号 '+w.duplicateA+'（原因可重叠）。请先人工核对，不能直接认定未交。':'';
@@ -402,7 +407,7 @@ function previewFiles(names){
   $('materials-error').textContent='';
   $('materials-preview').hidden=false;
   $('materials-count').textContent='选中 '+rows.length+' 个文件。单一编号 '+counts.single+' 个，重复编号 '+duplicateIds+
-    ' 组（'+counts.duplicate+' 个文件），歧义 '+counts.ambiguous+' 个，未识别 '+counts.invalid+' 个。';
+    ' 组（'+counts.duplicate+' 个文件），歧义 '+counts.ambiguous+' 个，未识别 '+counts.invalid+' 个。'+mixedSummary(preview);
   $('materials-consent').textContent='我已核对全部预览，确认'+($('text-b').value?'覆盖现有 B 表':'写入 B 表')+
     '。重复编号逐条保留'+(skipped?'，不计入 '+skipped+' 个歧义或未识别文件':'')+'。';
   $('materials-apply').textContent='确认生成 B 表（'+accepted+' 行）';
