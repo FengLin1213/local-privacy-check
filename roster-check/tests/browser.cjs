@@ -56,7 +56,8 @@ async function checkInputs(p) {
 }
 
 const { parse } = require('../csv.js');
-const { readFile } = require('node:fs/promises');
+const { readFile, mkdtemp, mkdir, writeFile, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
 async function csvDownload(p,id) {
   const [download] = await Promise.all([p.waitForEvent('download'),p.click(id)]);
   const raw = await readFile(await download.path(),'utf8');
@@ -693,6 +694,92 @@ async function checkMixed(p){
   console.log('mixed filenames: '+(audit.names-start)+' name reads, B-table repeats, paired CSV, consent reset OK');
 }
 
+async function checkFolder(p){
+  const start=await p.evaluate(()=>window.materialAudit.names);
+  const dir=await mkdtemp(path.join(tmpdir(),'roster-fixture-'));
+  const write=(sub,name)=>writeFile(path.join(dir,sub,name),'synthetic-content-must-not-be-read');
+  const choose=async()=>{
+    const [picker]=await Promise.all([p.waitForEvent('filechooser'),p.click('.pick-folder')]);
+    assert(await p.isHidden('#materials-preview') && await p.isHidden('#pair-preview'));
+    assert(await p.isDisabled('#materials-apply') && await p.isDisabled('#export-pairs'));
+    await picker.setFiles(dir);
+  };
+  try{
+    // Two files have identical names in different subdirectories.
+    await mkdir(path.join(dir,'private-batch','004'),{recursive:true});
+    await write('','001_报告.docx');
+    await write('','002.pdf');
+    await write('private-batch','001.pdf');
+    await write('private-batch','003.doc');
+    await write('private-batch/004','003.doc');
+    await paste(p,'#text-a','编号\n001\n002\n003\n004');
+    await p.click('#materials summary');
+    assert(await p.isDisabled('#materials-folder'));
+    assert.match(await p.textContent('#folder-hint'),/子目录/);
+    await p.selectOption('#materials-rule','mixed');
+    await chooseMaterials(p,['099.pdf']);
+    await p.check('#materials-verified');
+    await choose();
+    await p.waitForSelector('#materials-preview');
+    assert(!(await p.isChecked('#materials-verified')) && await p.isDisabled('#materials-apply'));
+    assert.match(await p.textContent('#materials-count'),/选中 5 个文件.*重复编号 2 组（4 个文件）/);
+    assert.doesNotMatch(await p.textContent('#materials-rows'),/private-batch|roster-fixture|synthetic-content|099/);
+    assert.equal(await p.locator('#materials-folder').evaluate(el=>el.files.length),0);
+    await p.check('#materials-verified');
+    await p.click('#materials-apply');
+    const prior=await p.inputValue('#text-b');
+    assert.deepEqual(prior.split('\n').slice(1).sort(),['001','001','002','003','003']);
+    await p.click('#materials summary');
+    await p.check('#mode-pairs');
+    await p.selectOption('#materials-rule','mixed');
+    await p.waitForSelector('#materials-folder:enabled',{state:'attached'});
+    await choose();
+    await p.waitForSelector('#pair-preview');
+    assert.deepEqual(await p.locator('#pair-counts b').allTextContents(),['1','1','0','1','1','0']);
+    await p.check('#pair-confirm');
+    const lines=['"编号","待核状态（仅按文件名）"','"002","仅见 PDF"','"003","同类多份"','"004","两种都未见"'];
+    await expectDownloadBytes(p,'#export-pairs',lines,'名单对账_双份材料待核.csv');
+    await p.check('#pair-confirm');
+    await chooseMaterials(p,['001.pdf']);
+    assert(await p.isDisabled('#export-pairs') && !(await p.isChecked('#pair-confirm')));
+    assert.match(await p.textContent('#pair-total'),/选中 1 个文件/);
+    await p.check('#pair-confirm');
+    await write('private-batch/004','报告.pdf');
+    await write('private-batch/004','004_第2版.docx');
+    await choose();
+    await p.waitForSelector('#pair-preview');
+    assert.match(await p.textContent('#pair-warning'),/问题文件 2 个.*编号歧义 1.*无有效编号 1/);
+    assert(await p.isDisabled('#export-pairs') && !(await p.isChecked('#pair-confirm')));
+    await p.selectOption('#pair-view','files');
+    assert.equal(await p.locator('#pair-rows li').count(),7);
+    assert.doesNotMatch(await p.textContent('#pair-rows'),/private-batch|roster-fixture|synthetic-content/);
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await p.click('#pair-close');
+    assert.equal(await p.inputValue('#text-b'),prior);
+    await p.click('#reset');
+    const audit=await p.evaluate(()=>window.materialAudit);
+    assert.equal(audit.names-start,1+5+5+1+7);
+    assert.deepEqual(audit.forbidden,[]);
+    assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+    console.log('nested folder: '+(audit.names-start)+' name reads, duplicate basenames, no paths, stale export blocked');
+  }finally{
+    await rm(dir,{recursive:true,force:true});
+  }
+}
+async function checkFolderFallback(p){
+  await p.addInitScript(()=>{delete HTMLInputElement.prototype.webkitdirectory;});
+  await p.reload();
+  await p.click('#materials summary');
+  await p.selectOption('#materials-rule','plain');
+  assert(await p.isHidden('.pick-folder') && await p.isDisabled('#materials-folder'));
+  assert(await p.isHidden('#folder-hint') && await p.isVisible('.pick-many'));
+  await chooseMaterials(p,['009.pdf']);
+  await p.check('#materials-verified');
+  await p.click('#materials-apply');
+  assert.equal(await p.inputValue('#text-b'),'编号\n009');
+  console.log('folder feature absent: multi-file fallback OK');
+}
+
 async function checkLimit(p) {
   const csv=side=>Buffer.from('编号,姓名\n'+Array.from({length:50000},(_,i)=>String(i).padStart(6,'0')+','+(side==='B'&&i%100===0?'乙':'甲')+i).join('\n'));
   for(const side of ['A','B'])await p.setInputFiles('#file-'+side.toLowerCase(),{name:side+'.csv',mimeType:'text/csv',buffer:csv(side)});
@@ -738,6 +825,8 @@ async function checkLimit(p) {
       await checkPairs(p);
       await checkPairExport(p);
       await checkMixed(p);
+      await checkFolder(p);
+      await checkFolderFallback(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');
       await p.close();

@@ -88,8 +88,10 @@ details div{white-space:pre-wrap}
 #materials summary{font-weight:650}
 #materials[open]{padding-bottom:16px}
 .material-pickers{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0 7px;font-size:.84rem}
-.material-pickers label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-weight:650}
-.material-pickers select,.pick-many{font-weight:400;width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:7px}
+.batch-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.batch-buttons .material-button{flex:1 1 8.5rem;min-height:40px}
+.material-pickers>label,.batch-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-weight:650}
+.material-pickers select,.material-button{font-weight:400;width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:7px}
 #materials-preview{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 #materials-preview h3{margin:0;font-size:.95rem}
 #materials-count{margin:4px 0 12px;color:var(--navy);font-size:.85rem}
@@ -109,11 +111,11 @@ details div{white-space:pre-wrap}
   .material-actions button{flex:1 1 auto}
 }
 
-.pick-many{position:relative;display:flex;align-items:center;justify-content:center;background:var(--soft);color:var(--blue)}
-.pick-many input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.pick-many:focus-within{outline:2px solid #345bbb;outline-offset:2px}
-.pick-many:has(input:disabled){background:#edf1f5;color:#687386}
-.pick-many input:disabled{cursor:not-allowed}
+.material-button{position:relative;display:flex;align-items:center;justify-content:center;background:var(--soft);color:var(--blue)}
+.material-button input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.material-button:focus-within{outline:2px solid #345bbb;outline-offset:2px}
+.material-button:has(input:disabled){background:#edf1f5;color:#687386}
+.material-button input:disabled{cursor:not-allowed}
 
 .modes,.modes label,.pair-tools,.pair-tools label{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .modes{gap:9px 16px;margin:10px 0 5px}
@@ -179,7 +181,7 @@ SOFTWARE.
 
 -->
 </head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.7.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.8.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -212,11 +214,16 @@ SOFTWARE.
         <option value="mixed">混合（001.pdf 和 001_报告.docx）</option>
       </select>
     </label>
-    <label>2. 批量选择材料文件
-      <span class="pick-many">选择文件（可多选）<input id="materials-files" type="file" multiple disabled></span>
-    </label>
+    <div class="batch-picker" role="group" aria-labelledby="batch-title">
+      <span id="batch-title">2. 批量选择材料文件</span>
+      <div class="batch-buttons">
+        <label class="material-button pick-many">选择文件（可多选）<input id="materials-files" type="file" multiple disabled></label>
+        <label class="material-button pick-folder" hidden>选整个文件夹<input id="materials-folder" type="file" webkitdirectory multiple disabled aria-describedby="folder-hint"></label>
+      </div>
+    </div>
   </div>
-  <p class="note">编号限 1 至 48 位半角数字，保留前导零。除最后一个扩展名外，出现多段数字不猜编号。重选文件会替换本次预览。</p>
+  <p class="note" id="folder-hint" hidden>文件夹包含子目录，请只选本批材料所在的专用文件夹。只看文件名，不看路径；同名文件逐个计入。若无法选择文件夹，请用多选。</p>
+  <p class="note">编号限 1 至 48 位半角数字，保留前导零。除最后一个扩展名外，出现多段数字不猜编号。重新选择会清除本次预览，不追加。</p>
   <p id="materials-error" class="note error" role="alert"></p>
   <section id="pair-preview" hidden aria-label="PDF 和 Word 文件名核查">
     <h3>3. 核查结果 · 仅按文件名</h3>
@@ -1065,6 +1072,9 @@ function materialBlock(){
   }
   return '';
 }
+const folderInput=$('materials-folder');
+const folderSupported=folderInput.webkitdirectory===true;
+folderInput.parentElement.hidden=$('folder-hint').hidden=!folderSupported;
 function syncMaterials(){
   const pair=pairMode();
   document.body.classList.toggle('pair-active',pair);
@@ -1072,7 +1082,9 @@ function syncMaterials(){
   $('round').hidden=pair||!anchor;
   $('list-intro').hidden=pair;$('pair-intro').hidden=!pair;
   $('pair-block').textContent=pair?pairBlock():'';
-  $('materials-files').disabled=!$('materials-rule').value||(pair?!!pairBlock():!!states.b.reading);
+  const blocked=!$('materials-rule').value||(pair?!!pairBlock():!!states.b.reading);
+  $('materials-files').disabled=blocked;
+  folderInput.disabled=blocked||!folderSupported;
   if(!pendingNames)return;
   const block=materialBlock();
   $('materials-block').textContent=block;
@@ -1080,10 +1092,11 @@ function syncMaterials(){
   if(block)$('materials-verified').checked=false;
   $('materials-apply').disabled=!!block||!$('materials-verified').checked;
 }
-function discardPreview(){
+function discardPreview(keepRule=false){
   forgetPairs();
   pendingNames=null;namePage=0;
-  $('materials-rule').value='';$('materials-files').value='';
+  if(!keepRule)$('materials-rule').value='';
+  $('materials-files').value=folderInput.value='';
   $('materials-preview').hidden=true;
   $('materials-verified').checked=false;$('materials-apply').disabled=true;
   $('materials-rows').replaceChildren();$('materials-kind').replaceChildren();
@@ -1130,11 +1143,21 @@ $('materials-rule').onchange=()=>{
   else if(pendingNames)previewFiles(pendingNames.rows.map(r=>r.name));
   else syncMaterials();
 };
-$('materials-files').onchange=e=>{
+// A new choice replaces the full batch, never appends to the previous one.
+// Withdraw stale results even if the new picker is cancelled or returns no files.
+$('materials-files').onclick=folderInput.onclick=()=>{
+  discardPreview(true);updateReady();
+};
+$('materials-files').onchange=folderInput.onchange=e=>{
   const picker=e.currentTarget;
-  if(!picker.files.length)return;
+  if(!picker.files.length){
+    discardPreview(true);updateReady();
+    $('materials-error').textContent='没有可用的文件，请重新选择完整一批材料。';
+    return;
+  }
   try{
     // The only operation on a material File is reading File.name.
+    // Do not inspect the containing folders, even for a directory selection.
     previewFiles(RosterNames.namesOnly(picker.files));
   }catch(error){
     discardPreview();updateReady();$('materials-error').textContent=error.message;

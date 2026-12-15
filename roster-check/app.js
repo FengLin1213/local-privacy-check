@@ -360,6 +360,9 @@ function materialBlock(){
   }
   return '';
 }
+const folderInput=$('materials-folder');
+const folderSupported=folderInput.webkitdirectory===true;
+folderInput.parentElement.hidden=$('folder-hint').hidden=!folderSupported;
 function syncMaterials(){
   const pair=pairMode();
   document.body.classList.toggle('pair-active',pair);
@@ -367,7 +370,9 @@ function syncMaterials(){
   $('round').hidden=pair||!anchor;
   $('list-intro').hidden=pair;$('pair-intro').hidden=!pair;
   $('pair-block').textContent=pair?pairBlock():'';
-  $('materials-files').disabled=!$('materials-rule').value||(pair?!!pairBlock():!!states.b.reading);
+  const blocked=!$('materials-rule').value||(pair?!!pairBlock():!!states.b.reading);
+  $('materials-files').disabled=blocked;
+  folderInput.disabled=blocked||!folderSupported;
   if(!pendingNames)return;
   const block=materialBlock();
   $('materials-block').textContent=block;
@@ -375,10 +380,11 @@ function syncMaterials(){
   if(block)$('materials-verified').checked=false;
   $('materials-apply').disabled=!!block||!$('materials-verified').checked;
 }
-function discardPreview(){
+function discardPreview(keepRule=false){
   forgetPairs();
   pendingNames=null;namePage=0;
-  $('materials-rule').value='';$('materials-files').value='';
+  if(!keepRule)$('materials-rule').value='';
+  $('materials-files').value=folderInput.value='';
   $('materials-preview').hidden=true;
   $('materials-verified').checked=false;$('materials-apply').disabled=true;
   $('materials-rows').replaceChildren();$('materials-kind').replaceChildren();
@@ -425,11 +431,21 @@ $('materials-rule').onchange=()=>{
   else if(pendingNames)previewFiles(pendingNames.rows.map(r=>r.name));
   else syncMaterials();
 };
-$('materials-files').onchange=e=>{
+// A new choice replaces the full batch, never appends to the previous one.
+// Withdraw stale results even if the new picker is cancelled or returns no files.
+$('materials-files').onclick=folderInput.onclick=()=>{
+  discardPreview(true);updateReady();
+};
+$('materials-files').onchange=folderInput.onchange=e=>{
   const picker=e.currentTarget;
-  if(!picker.files.length)return;
+  if(!picker.files.length){
+    discardPreview(true);updateReady();
+    $('materials-error').textContent='没有可用的文件，请重新选择完整一批材料。';
+    return;
+  }
   try{
     // The only operation on a material File is reading File.name.
+    // Do not inspect the containing folders, even for a directory selection.
     previewFiles(RosterNames.namesOnly(picker.files));
   }catch(error){
     discardPreview();updateReady();$('materials-error').textContent=error.message;

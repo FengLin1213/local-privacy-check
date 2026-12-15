@@ -14,6 +14,14 @@ test('file adapters touch only name, neither metadata nor contents',()=>{
   }));
   assert.deepEqual(namesOnly(files),['001_甲.pdf','002_乙.mp4']);
 });
+test('a directory batch never relies on path metadata and retains identical basenames',()=>{
+  const files=['007.pdf','007.pdf','007_报告.docx','报告.pdf'].map(name=>new Proxy({name},{
+    get(obj,prop){assert.equal(prop,'name');return obj[prop];}
+  }));
+  const result=analyze(namesOnly(files),'mixed');
+  assert.deepEqual(result.counts,{single:0,duplicate:3,ambiguous:0,invalid:1});
+  assert.equal(buildTable(result),'编号\n007\n007\n007');
+});
 test('explicit prefix rule preserves leading zeros and ignores digits only in the extension',()=>{
   const output=analyze(['001_甲.pdf','01_乙.mp4','1_丙.7z','002_报告_备注.DOCX','003.pdf'],'prefix');
   assert.deepEqual(output.counts,{single:4,duplicate:0,ambiguous:0,invalid:1});

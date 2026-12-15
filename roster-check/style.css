@@ -86,8 +86,10 @@ details div{white-space:pre-wrap}
 #materials summary{font-weight:650}
 #materials[open]{padding-bottom:16px}
 .material-pickers{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0 7px;font-size:.84rem}
-.material-pickers label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-weight:650}
-.material-pickers select,.pick-many{font-weight:400;width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:7px}
+.batch-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.batch-buttons .material-button{flex:1 1 8.5rem;min-height:40px}
+.material-pickers>label,.batch-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-weight:650}
+.material-pickers select,.material-button{font-weight:400;width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:7px}
 #materials-preview{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 #materials-preview h3{margin:0;font-size:.95rem}
 #materials-count{margin:4px 0 12px;color:var(--navy);font-size:.85rem}
@@ -107,11 +109,11 @@ details div{white-space:pre-wrap}
   .material-actions button{flex:1 1 auto}
 }
 
-.pick-many{position:relative;display:flex;align-items:center;justify-content:center;background:var(--soft);color:var(--blue)}
-.pick-many input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.pick-many:focus-within{outline:2px solid #345bbb;outline-offset:2px}
-.pick-many:has(input:disabled){background:#edf1f5;color:#687386}
-.pick-many input:disabled{cursor:not-allowed}
+.material-button{position:relative;display:flex;align-items:center;justify-content:center;background:var(--soft);color:var(--blue)}
+.material-button input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.material-button:focus-within{outline:2px solid #345bbb;outline-offset:2px}
+.material-button:has(input:disabled){background:#edf1f5;color:#687386}
+.material-button input:disabled{cursor:not-allowed}
 
 .modes,.modes label,.pair-tools,.pair-tools label{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .modes{gap:9px 16px;margin:10px 0 5px}

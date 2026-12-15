@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
 <link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="filenames.js"></script><script defer src="pairs.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.7.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.8.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -34,11 +34,16 @@
         <option value="mixed">混合（001.pdf 和 001_报告.docx）</option>
       </select>
     </label>
-    <label>2. 批量选择材料文件
-      <span class="pick-many">选择文件（可多选）<input id="materials-files" type="file" multiple disabled></span>
-    </label>
+    <div class="batch-picker" role="group" aria-labelledby="batch-title">
+      <span id="batch-title">2. 批量选择材料文件</span>
+      <div class="batch-buttons">
+        <label class="material-button pick-many">选择文件（可多选）<input id="materials-files" type="file" multiple disabled></label>
+        <label class="material-button pick-folder" hidden>选整个文件夹<input id="materials-folder" type="file" webkitdirectory multiple disabled aria-describedby="folder-hint"></label>
+      </div>
+    </div>
   </div>
-  <p class="note">编号限 1 至 48 位半角数字，保留前导零。除最后一个扩展名外，出现多段数字不猜编号。重选文件会替换本次预览。</p>
+  <p class="note" id="folder-hint" hidden>文件夹包含子目录，请只选本批材料所在的专用文件夹。只看文件名，不看路径；同名文件逐个计入。若无法选择文件夹，请用多选。</p>
+  <p class="note">编号限 1 至 48 位半角数字，保留前导零。除最后一个扩展名外，出现多段数字不猜编号。重新选择会清除本次预览，不追加。</p>
   <p id="materials-error" class="note error" role="alert"></p>
   <section id="pair-preview" hidden aria-label="PDF 和 Word 文件名核查">
     <h3>3. 核查结果 · 仅按文件名</h3>
