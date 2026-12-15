@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="两份名单按学号或自选列对账，离线查出缺项、重复和空编号。"><title>名单对账</title>
 <link rel="stylesheet" href="style.css"><script defer src="csv.js"></script><script defer src="reconcile.js"></script><script defer src="followup.js"></script><script defer src="filenames.js"></script><script defer src="pairs.js"></script><script defer src="app.js"></script></head>
-<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.8.0</small></div><span class="private">● 仅本机处理</span></header>
+<body><header><div class="identity"><span aria-hidden="true">≍</span><b>名单对账</b><small>v1.9.0</small></div><span class="private">● 仅本机处理</span></header>
 <main><section class="intro"><p class="eyebrow">ROSTER CHECK</p><h1>两份名单，<em>差谁一眼看清。</em></h1><p>把报名表和签到表放进来，按学号或你选的列核对。缺项、重复、空编号分开报。</p><div class="demo-actions">
   <button id="demo">载入样例 <span aria-hidden="true">↗</span></button>
   <button id="demo-progress">试试补交对比 <span aria-hidden="true">↗</span></button>
@@ -45,6 +45,19 @@
   <p class="note" id="folder-hint" hidden>文件夹包含子目录，请只选本批材料所在的专用文件夹。只看文件名，不看路径；同名文件逐个计入。若无法选择文件夹，请用多选。</p>
   <p class="note">编号限 1 至 48 位半角数字，保留前导零。除最后一个扩展名外，出现多段数字不猜编号。重新选择会清除本次预览，不追加。</p>
   <p id="materials-error" class="note error" role="alert"></p>
+  <section id="pair-round" hidden aria-label="双份材料补交对比">
+    <div class="reminder-actions">
+      <b>补交对比 · 仅按文件名</b>
+      <button id="pair-end">结束对照</button>
+    </div>
+    <p id="pair-round-note" role="status" tabindex="-1"></p>
+    <div id="pair-switch" hidden>
+      <button id="pair-gained">补齐</button>
+      <button id="pair-lost">转待核</button>
+      <button id="pair-changed">其他变化</button>
+      <p class="note">补齐指从待核转为两种各一，也可能是整理了重复件。只看文件组合，不能证明内容合格或确有补交。</p>
+    </div>
+  </section>
   <section id="pair-preview" hidden aria-label="PDF 和 Word 文件名核查">
     <h3>3. 核查结果 · 仅按文件名</h3>
     <p id="pair-total"></p>
@@ -61,7 +74,8 @@
     <div id="pair-export">
       <p id="pair-export-note" class="note" role="status"></p>
       <div class="reminder-actions" id="pair-export-actions" hidden>
-        <label><input id="pair-confirm" type="checkbox" autocomplete="off" disabled> 已选完整一批，确认编号列和文件名规则无误</label>
+        <label><input id="pair-confirm" type="checkbox" autocomplete="off" disabled> 已选完整一批（含原有材料），确认编号列和文件名规则无误</label>
+        <button id="pair-track" disabled>将本批设为对照</button>
         <button id="export-pairs" aria-describedby="pair-export-note" disabled>导出待核清单 CSV</button>
       </div>
       <button id="pair-show-all" hidden>查看全部编号</button>

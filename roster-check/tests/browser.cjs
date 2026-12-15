@@ -766,6 +766,115 @@ async function checkFolder(p){
     await rm(dir,{recursive:true,force:true});
   }
 }
+async function checkPairRounds(p){
+  const start=await p.evaluate(()=>window.materialAudit.names);
+  const ids=Array.from({length:25},(_,i)=>String(i).padStart(3,'0'));
+  const roster='编号,学号\n'+ids.map(id=>id+',9'+id).join('\n');
+  const old=['000_旧记录.pdf','000.doc','001.pdf','002_旧稿.doc','003_首批.docx'];
+  const current=['000.doc','001.docx','002.pdf','003.doc',...ids.slice(3).flatMap(id=>[id+'.pdf',id+'_新批次.docx'])];
+  // 003 is now multiple rather than Word only. 004 through 024 have both.
+  const complete=ids.flatMap(id=>[id+'.pdf',id+'.docx']);
+  let reads=0;
+  const select=async files=>{
+    await chooseMaterials(p,files);reads+=files.length;
+    assert(await p.isDisabled('#pair-track') && !(await p.isChecked('#pair-confirm')));
+    assert(await p.isHidden('#pair-switch'));
+  };
+  const confirm=async()=>{
+    await p.check('#pair-confirm');
+    await p.click('#pair-track');
+  };
+  const stopped=async()=>{
+    assert(await p.isHidden('#pair-round') && await p.isHidden('#pair-switch'));
+    assert.equal(await p.textContent('#pair-round-note'),'');
+    assert.equal(await p.locator('#pair-view [data-transition]').count(),0);
+    assert(!(await p.isChecked('#pair-confirm')) && await p.isDisabled('#pair-track'));
+  };
+  await paste(p,'#text-a',roster);
+  await p.click('#materials summary');
+  await p.check('#mode-pairs');
+  await p.selectOption('#materials-rule','mixed');
+  await p.waitForSelector('#materials-files:enabled',{state:'attached'});
+  await select(old);
+  await p.check('#pair-confirm');
+  await p.fill('#pair-search','000');
+  assert(await p.isDisabled('#pair-track'));
+  await p.click('#pair-show-all');
+  await confirm();
+  assert(await p.isHidden('#pair-preview'));
+  assert.equal(await p.textContent('#pair-rows'),'');
+  assert.match(await p.textContent('#pair-round-note'),/25 个编号/);
+  assert.equal(await p.locator('#materials-files').evaluate(el=>el.files.length),0);
+
+  await select([...current,'004_第2稿.pdf']);
+  assert.match(await p.textContent('#pair-round-note'),/暂不比较.*问题文件/);
+  assert(await p.isDisabled('#pair-confirm'));
+  await select(current);
+  await confirm();
+  assert.match(await p.textContent('#pair-round-note'),/补齐 21，转待核 1，其他变化 3，组合类别未变 0/);
+  assert.equal(await p.inputValue('#pair-view'),'gained');
+  assert.match(await p.textContent('#pair-rows'),/004.*两种都未见 → 两种各一/);
+  await p.click('#pair-next');
+  assert.equal(await p.textContent('#pair-page'),'2 / 2');
+  assert.match(await p.textContent('#pair-rows'),/024/);
+  await p.click('#pair-lost');
+  assert.match(await p.textContent('#pair-rows'),/000.*两种各一 → 仅见 Word/);
+  await p.click('#pair-changed');
+  assert.equal(await p.locator('#pair-rows li').count(),3);
+  await p.fill('#pair-search','003');
+  assert.match(await p.textContent('#pair-rows'),/003.*仅见 Word → 同类多份/);
+  await p.click('#pair-rows button');
+  assert.doesNotMatch(await p.textContent('#pair-rows'),/旧记录|旧稿|首批/);
+  assert.match(await p.textContent('#pair-rows'),/新批次/);
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.click('#pair-show-all');
+  await p.check('#pair-confirm');
+  await expectDownloadBytes(p,'#export-pairs',['"编号","待核状态（仅按文件名）"','"000","仅见 Word"',
+    '"001","仅见 Word"','"002","仅见 PDF"','"003","同类多份"'],'名单对账_双份材料待核.csv');
+
+  const [picker]=await Promise.all([p.waitForEvent('filechooser'),p.click('.pick-many')]);
+  assert(await p.isHidden('#pair-preview') && await p.isHidden('#pair-switch'));
+  await picker.setFiles([]);
+  assert.doesNotMatch(await p.textContent('#pair-round-note'),/补齐|转待核/);
+  assert(await p.isDisabled('#pair-track'));
+  await select(complete);
+  await confirm();
+  assert.match(await p.textContent('#pair-round-note'),/补齐 24，转待核 0，其他变化 0，组合类别未变 1/);
+  await p.click('#pair-end');
+  await stopped();
+  assert(await p.isDisabled('#export-pairs') && await p.isVisible('#pair-confirm'));
+  await confirm();
+  await select(complete);
+  await confirm();
+  assert.match(await p.textContent('#pair-round-note'),/组合类别未变 25/);
+  await p.selectOption('#materials-rule','plain');
+  await stopped();
+  await confirm();
+  await p.selectOption('#key-a','1');
+  await stopped();
+  await p.selectOption('#key-a','0');
+  await select(complete);await confirm();
+  await paste(p,'#text-a',roster+'\n025,9025');
+  await stopped();
+  await p.waitForSelector('#materials-files:enabled',{state:'attached'});
+  await select(complete);await confirm();
+  await p.check('#mode-list');
+  await stopped();
+  await p.check('#mode-pairs');
+  await p.selectOption('#materials-rule','plain');
+  await select(complete);await confirm();
+  await p.click('#materials summary');
+  await p.waitForSelector('#mode-list:checked',{state:'attached'});
+  await stopped();
+  assert.equal(await p.inputValue('#text-b'),'');
+  await p.click('#reset');
+  const audit=await p.evaluate(()=>window.materialAudit);
+  assert.equal(audit.names-start,reads);
+  assert.deepEqual(audit.forbidden,[]);
+  assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+  console.log('paired rounds: 21 gained / 1 lost / 3 changed, cancel and scope reset OK');
+}
+
 async function checkFolderFallback(p){
   await p.addInitScript(()=>{delete HTMLInputElement.prototype.webkitdirectory;});
   await p.reload();
@@ -826,6 +935,7 @@ async function checkLimit(p) {
       await checkPairExport(p);
       await checkMixed(p);
       await checkFolder(p);
+      await checkPairRounds(p);
       await checkFolderFallback(p);
       assert.deepEqual(errors,[]);
       console.log(width+': offline checks OK');

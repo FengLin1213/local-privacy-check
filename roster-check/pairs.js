@@ -58,9 +58,14 @@
   });
   // A single unresolved filename can change a "not seen" result for someone
   // else. Do not partially export a batch or assume a complete submission.
-  function reviewBlock(report){
+  function batchBlock(report){
     if(!report?.canAssess)return '请先核对命名规则和编号。';
     if(report.aIssues.length||report.problems.length)return '请先处理 A 表异常行和问题文件，再重选完整一批。';
+    return '';
+  }
+  function reviewBlock(report){
+    const issue=batchBlock(report);
+    if(issue)return issue;
     if(report.counts.both===report.people.length)return '全部编号均为两种各一，无需导出。';
     return '';
   }
@@ -77,5 +82,34 @@
     }
     return result;
   }
-  return {inspect,labels,reviewBlock,reviewRows};
+  // A edits always change the token. In a clean batch, each person has the
+  // same position as in A, so no old names, IDs or file objects are needed.
+  function snapshot(report,{token,column,rule}){
+    const issue=batchBlock(report);
+    if(issue)throw Error(issue);
+    if(!Number.isSafeInteger(token)||token<1||!Number.isSafeInteger(column)||column<0||
+        !['plain','prefix','mixed'].includes(rule))throw Error('请重新选择名单和规则。');
+    const kinds=report.people.map(({row,kind},i)=>{
+      if(row!==i+2||!Object.hasOwn(labels,kind)||kind==='unknown')throw Error('请重新核查材料。');
+      return kind;
+    });
+    return {token,column,rule,kinds};
+  }
+  function changes(base,report,context){
+    const current=snapshot(report,context);
+    if(!base||base.token!==current.token||base.column!==current.column||
+        base.rule!==current.rule||base.kinds.length!==current.kinds.length){
+      throw Error('名单或命名规则已更换，请重新设对照。');
+    }
+    const result={gained:[],lost:[],changed:[],stable:0};
+    current.kinds.forEach((kind,i)=>{
+      const before=base.kinds[i];
+      if(before===kind)result.stable++;
+      else if(kind==='both')result.gained.push(i);
+      else if(before==='both')result.lost.push(i);
+      else result.changed.push(i);
+    });
+    return result;
+  }
+  return {inspect,labels,batchBlock,reviewBlock,reviewRows,snapshot,changes};
 });

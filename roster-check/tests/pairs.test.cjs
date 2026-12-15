@@ -112,6 +112,54 @@ test('output cannot acquire spreadsheet formulas, duplicate keys or arbitrary te
     assert.throws(()=>reviewRows({...r,people:[{...r.people[0],...entry},r.people[1]]}),/重新核查/);
   }
 });
+const {snapshot,changes}=require('../pairs.js');
+const context={token:17,column:0,rule:'mixed'};
+test('paired snapshot retains only row statuses and context, never old filenames or ID values',()=>{
+  const ids=['0007','0876','0900','5192','9823'];
+  const first=run(ids,['0007_旧材料.pdf','0876.pdf','0876.doc','0900.doc','5192.doc','5192.docx'],'mixed');
+  const base=snapshot(first,context);
+  assert.deepEqual(base,{...context,kinds:['pdfOnly','both','wordOnly','multiple','none']});
+  first.people[0].kind='both';
+  const current=run(ids,['0007.pdf','0007_第二批.docx','0900.pdf','5192.doc','5192.pdf'],'mixed');
+  assert.deepEqual(changes(base,current,context),{gained:[0,3],lost:[1],changed:[2],stable:1});
+  assert.deepEqual(changes(base,current,context),{gained:[0,3],lost:[1],changed:[2],stable:1});
+  assert.doesNotMatch(JSON.stringify(base),/旧材料|0007|0876|5192/);
+});
+test('both-to-both is comparable even without anything to export; no change for reordered files',()=>{
+  const clean=run(['001'],['001.pdf','001.doc']);
+  const base=snapshot(clean,context);
+  assert.deepEqual(changes(base,run(['001'],['001.doc','001.pdf']),context),
+    {gained:[],lost:[],changed:[],stable:1});
+  assert.throws(()=>reviewRows(clean),/无需导出/);
+});
+test('invalid batches and incompatible scope never yield changes',()=>{
+  const clean=run(['001','002'],['001.pdf']);
+  const base=snapshot(clean,context);
+  for(const change of [{token:18},{column:1},{rule:'plain'}]){
+    assert.throws(()=>changes(base,clean,{...context,...change}),/重新设对照/);
+  }
+  assert.throws(()=>changes(base,run(['001'],['001.pdf']),context),/重新设对照/);
+  for(const invalid of [
+    run(['001','002'],[]),run(['001','001','002'],['002.pdf']),
+    run(['001','002'],['001.pdf','002_第2版.doc'],'mixed'),
+    run(['001','002'],['001.pdf','002.zip']),run(['001','002'],['001.pdf','999.pdf'])
+  ]){
+    assert.throws(()=>snapshot(invalid,context));
+    assert.throws(()=>changes(base,invalid,context));
+  }
+});
+test('all 25 category transitions are classified once in A order across all pages',()=>{
+  const ids=Array.from({length:25},(_,i)=>String(i).padStart(3,'0'));
+  const byKind=[[],['.pdf'],['.doc'],['.pdf','.doc'],['.doc','.docx']];
+  const names=fn=>ids.flatMap((id,i)=>byKind[fn(i)].map(ext=>id+ext));
+  const base=snapshot(run(ids,names(i=>Math.floor(i/5))),context);
+  const after=run(ids,names(i=>i%5));
+  const r=changes(base,after,context);
+  assert.deepEqual(r.gained,[3,8,13,23]);
+  assert.deepEqual(r.lost,[15,16,17,19]);
+  assert.deepEqual(r.changed,[1,2,4,5,7,9,10,11,14,20,21,22]);
+  assert.equal(r.stable,5);
+});
 test('the review list is independent of pagination even at the record limit',()=>{
   const ids=Array.from({length:50000},(_,i)=>String(i).padStart(6,'0'));
   const rows=reviewRows(run(ids,['000000.pdf','000000.doc','049999.pdf']));

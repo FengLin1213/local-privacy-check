@@ -135,6 +135,12 @@ details div{white-space:pre-wrap}
 #pair-rows small{display:block;color:var(--muted)}
 #pair-rows button{font-size:.79rem;margin-left:7px;padding:4px 7px}
 #pair-rows b{font-weight:600;color:var(--navy)}
+#pair-round{margin:12px 0;padding:12px;border:1px solid #b7d7ca;border-radius:8px;background:#f3faf7;font-size:.84rem;color:#215344}
+#pair-round-note{margin:6px 0 0}
+#pair-round button{font-size:.8rem;padding:6px 9px}
+#pair-switch button{margin:7px 5px 0 0}
+#pair-switch [aria-pressed=true]{color:#fff;background:#215344;border-color:#215344}
+#pair-export-actions label{flex:1 1 19rem}
 #pair-export{margin-top:12px;padding:10px 12px;font-size:.84rem;border-radius:8px;background:var(--soft)}
 #pair-export-note{margin:0}
 #pair-export-actions,#pair-show-all{margin-top:8px}
@@ -142,7 +148,7 @@ details div{white-space:pre-wrap}
 @media(max-width:650px){
   #pair-rows li{grid-template-columns:minmax(0,1fr);gap:4px}
   #pair-rows small{display:inline;margin-left:8px}
-  #pair-close{width:100%}
+  #pair-close,#pair-track{width:100%}
 }
 
 #pair-try{margin:6px 0;color:var(--blue);font-weight:600}
